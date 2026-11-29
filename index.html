@@ -85,7 +85,7 @@
     position: sticky; top: 0; z-index: 100;
   }
   .logo { font-family: var(--mono); font-size: 13px; color: var(--accent); letter-spacing: 2px; text-transform: uppercase; }
-  .nav { display: flex; gap: 4px; }
+  .nav { display: flex; gap: 4px; flex-wrap: wrap; }
   .nav-btn {
     background: none; border: none; color: var(--muted); font-family: var(--sans); font-size: 13px;
     padding: 6px 14px; border-radius: 6px; cursor: pointer; transition: all .2s;
@@ -2536,20 +2536,6 @@ function migrationMitarbeiterPins() {
   );
   tobiasAdmins.forEach(tobias => { if (!tobias.admin) tobias.admin = true; });
 
-  // Admin "Luc Vorburger" explizit sicherstellen (per Name, nicht per admin-Flag,
-  // damit andere Admins wie Tobias diese Prüfung nicht blockieren)
-  let admin = state.mitarbeiter.find(m =>
-    (m.vorname||'').trim().toLowerCase() === 'luc' &&
-    (m.nachname||'').trim().toLowerCase() === 'vorburger'
-  );
-  if (!admin) {
-    admin = { id: 9001, vorname: 'Luc', nachname: 'Vorburger', funktion: 'Admin', pin: '', admin: true, entwickler: true };
-    state.mitarbeiter.push(admin);
-  } else {
-    if (!admin.admin) admin.admin = true;
-    admin.entwickler = true;
-  }
-
   // Zollikon-Team: fehlende Rollen ergaenzen. PINs werden NIE aus dem Code gesetzt.
   // NUR für bestehende Mitarbeiter – legt KEINE neuen an (Temporäre Monteure entfernt)
   const pinMap = {
@@ -2578,10 +2564,8 @@ function istLeiterUser(u) {
 function istAdminUser(u) {
   u = u || currentLoginUser;
   if (!u) return false;
-  // Sicherheitsnetz: Luc Vorburger gilt namensbasiert immer als Entwickler/Admin,
-  // unabhängig vom admin-Flag (kann durch Datenfehler nicht ausgesperrt werden).
-  const istLucVorburger = (u.vorname||'').trim().toLowerCase() === 'luc' && (u.nachname||'').trim().toLowerCase() === 'vorburger';
-  return !!(u?.admin || u?.entwickler || istLucVorburger);
+  // Rechte kommen nur aus den Mitarbeiterdaten (admin/entwickler-Flag), nie aus dem Namen.
+  return !!(u?.admin || u?.entwickler);
 }
 
 function initLoginScreen() {
@@ -2910,14 +2894,6 @@ function finishLogin() {
   loginScreen.style.display = 'none';
   loginScreen.style.pointerEvents = 'none';
   loginScreen.style.visibility = 'hidden';
-
-  // Entwickler-Zugang: hardcodiert für Luc Vorburger – kann NICHT durch
-  // Daten-Import, Firebase-Sync oder Manipulation entfernt werden
-  if ((currentLoginUser.vorname||'').trim().toLowerCase() === 'luc' &&
-      (currentLoginUser.nachname||'').trim().toLowerCase() === 'vorburger') {
-    currentLoginUser.entwickler = true;
-    currentLoginUser.admin = true;
-  }
 
   // Eingeloggten Namen im Header anzeigen
   const logo = document.querySelector('.logo');
@@ -4596,6 +4572,8 @@ function saveFzgModal() {
     parkbis: document.getElementById('fzg-modal-parkbis').value,
     docs: tempDocs,
     service: tempService,
+    // Backend-Einträge (services) unverändert erhalten: die Oberfläche speichert das Fahrzeug komplett neu
+    services: alt?.services,
     werkzeug: tempWz,
     nutzungsHistorie: alt?.nutzungsHistorie||[]
   };
@@ -4731,11 +4709,26 @@ function removeSvcEntry(id) {
   renderServicePreview();
 }
 
+// Alle Serviceeinträge eines Fahrzeugs in Oberflächenform: eigene Einträge (service) plus Backend-Einträge (services).
+function fzgServiceListe(f) {
+  const ui = Array.isArray(f?.service) ? f.service : [];
+  const backend = (Array.isArray(f?.services) ? f.services : []).map(s => ({
+    id: 'b:' + s.id,
+    typ: /reparatur/i.test(String(s.type || '')) ? 'reparatur' : 'service',
+    datum: s.date || s.from || '',
+    km: '',
+    beschreibung: s.description || '',
+    kosten: s.provider || '',
+    quelle: 'backend'
+  }));
+  return [...ui, ...backend];
+}
+
 function renderFahrzeugeReminders() {
   const today = new Date();
   const reminders = [];
   state.fahrzeuge.forEach(f => {
-    (f.service || []).forEach(s => {
+    fzgServiceListe(f).forEach(s => {
       if (s.typ === 'reminder' && s.reminderDate) {
         const d = new Date(s.reminderDate);
         const diff = Math.ceil((d - today) / (1000*60*60*24));
@@ -4798,7 +4791,7 @@ function renderFahrzeugePage() {
     ).join('')}</div>` : '';
 
     // Letzte Service-Einträge
-    const svcs = (f.service||[]).sort((a,b) => (b.datum||'').localeCompare(a.datum||'')).slice(0,2);
+    const svcs = fzgServiceListe(f).sort((a,b) => (b.datum||'').localeCompare(a.datum||'')).slice(0,2);
     const svcHtml = svcs.length ? `<div style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px">${svcs.map(s => `
       <div style="display:flex;gap:6px;align-items:center;margin-bottom:3px">
         <div class="service-dot ${s.typ}" style="width:7px;height:7px"></div>
@@ -4811,7 +4804,7 @@ function renderFahrzeugePage() {
     let warnMsg = '';
 
     // Service/Reparatur/Erinnerung - jeder Eintrag mit Datum
-    (f.service||[]).forEach(s => {
+    fzgServiceListe(f).forEach(s => {
       if (!s.datum) return;
       const d = new Date(s.datum); d.setHours(0,0,0,0);
       const diff = Math.ceil((d - today) / (1000*60*60*24));
@@ -4883,7 +4876,7 @@ function showFzgHistorie(fahrzeugId) {
     return { datum: dStr, sort: h.datum, titel: h.maName, meta: h.aktion, dot: '' };
   });
 
-  const service = (f.service||[]).slice().sort((a,b)=>(b.datum||'').localeCompare(a.datum||'')).map(s => ({
+  const service = fzgServiceListe(f).slice().sort((a,b)=>(b.datum||'').localeCompare(a.datum||'')).map(s => ({
     datum: s.datum || '–', sort: s.datum || '', titel: s.beschreibung, meta: s.typ || '', dot: 'service-dot ' + (s.typ||'service')
   }));
 
