@@ -595,8 +595,10 @@
       <button class="btn btn-secondary btn-sm" onclick="wpPrint()">🖨️ Drucken</button>
       <button class="btn btn-primary btn-sm" onclick="wpExcelExport()">⬇ Excel Export</button>
       <button class="btn btn-secondary btn-sm" onclick="wpExcelPanelToggle()" title="Excel-Bezeichnungen mit Baustellen abgleichen">🔗 Excel-Abgleich</button>
+      <button class="btn btn-secondary btn-sm" onclick="wpCheckToggle()" title="Doppelbelegungen, Abwesenheiten und fehlende Angaben der angezeigten Woche prüfen (nur lesend)">🔍 Planungsprüfung</button>
     </div>
     <div id="wp-excel-panel" class="card" style="display:none;margin-top:10px;padding:10px 14px"></div>
+    <div id="wp-check-panel" class="card" style="display:none;margin-top:10px;padding:12px 14px;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere"></div>
     <!-- Baustellen dieser KW (neutrale Liste) -->
     <div id="wp-legende" style="margin-top:10px"></div>
   </div>
@@ -7077,7 +7079,7 @@ function wpInit() {
   if (!state.baustellen) state.baustellen = [];
   if (!state.plan) state.plan = {};
 }
-function wpNavi(delta) { wpBaseMonday = addDays(wpBaseMonday, delta*7); renderWochenplan(); }
+function wpNavi(delta) { wpBaseMonday = addDays(wpBaseMonday, delta*7); renderWochenplan(); if (wpCheckOffen) wpCheckLaden(); }
 
 let wpSortGruppiert = false;
 function wpToggleSort() {
@@ -7105,7 +7107,111 @@ function wpGetMonteuerSortKey(m, allDates) {
   if (status) return '2_' + status; // Urlaub/Krank etc.
   return '3_frei';
 }
-function wpHeute() { wpBaseMonday = getMonday(new Date()); renderWochenplan(); }
+function wpHeute() { wpBaseMonday = getMonday(new Date()); renderWochenplan(); if (wpCheckOffen) wpCheckLaden(); }
+
+// ── PLANUNGSPRÜFUNG (nur lesend) ──
+// Zeigt die Hinweise aus GET /api/v1/plan/check für die angezeigte Woche (Montag bis Sonntag).
+// Die Anzeige verändert weder Planung noch Daten. Die Büro-Sitzung wird nur als Bearer-Token gesendet.
+const WP_CHECK_TEXT = {
+  monteur_unbekannt: 'Unbekannter Monteur',
+  baustelle_unbekannt: 'Unbekannte Baustelle',
+  ferienkonflikt: 'Einsatz trotz Abwesenheit',
+  ferienantrag_konflikt: 'Genehmigte Ferien mit Einsatz',
+  abwesenheit_stammdaten: 'Einsatz trotz Stammdaten-Abwesenheit',
+  doppelbelegung: 'Monteur mehrfach eingeteilt',
+  baustelle_ohne_monteur: 'Baustelle ohne Monteur',
+  baustelle_adresse_fehlt: 'Baustelle ohne Adresse',
+  baustelle_kontakt_fehlt: 'Baustelle ohne Ansprechpartner',
+  baustelle_daten_fehlt: 'Baustelle mit fehlenden Angaben',
+  antrag_offen: 'Ferienantrag noch offen',
+  datenstruktur_unvollstaendig: 'Daten unvollständig',
+  planungszeitraum_leer: 'Keine Planeinträge im Zeitraum'
+};
+const WP_CHECK_SCHWERE = { error: 'Fehler', warning: 'Warnung', info: 'Hinweis' };
+let wpCheckOffen = false, wpCheckFilter = 'alle', wpCheckDaten = null, wpCheckFehler = null, wpCheckGen = 0;
+
+function wpCheckToggle() {
+  wpCheckOffen = !wpCheckOffen;
+  document.getElementById('wp-check-panel').style.display = wpCheckOffen ? 'block' : 'none';
+  if (wpCheckOffen) wpCheckLaden();
+}
+function wpCheckDatumText(iso) {
+  const [j, m, t] = String(iso).split('-');
+  return t && m && j ? `${t}.${m}.${j}` : String(iso);
+}
+async function wpCheckLaden() {
+  const gen = ++wpCheckGen;
+  const von = fmtDate(wpBaseMonday), bis = fmtDate(addDays(wpBaseMonday, 6));
+  wpCheckDaten = null; wpCheckFehler = null;
+  if (!bzSession) { wpCheckFehler = 'Nicht angemeldet. Bitte im Büro anmelden.'; wpCheckRender(); return; }
+  if (!BZ_PILOT_WORKER_OK) { wpCheckFehler = 'Pilotserver nicht konfiguriert. Es wurde keine Verbindung aufgebaut.'; wpCheckRender(); return; }
+  wpCheckRender();
+  let antwort;
+  try {
+    antwort = await fetch(BZ_WORKER + `/api/v1/plan/check?from=${von}&to=${bis}`, {
+      method: 'GET', headers: { Authorization: 'Bearer ' + bzSession.token }, cache: 'no-store', credentials: 'omit'
+    });
+  } catch (netz) {
+    if (gen !== wpCheckGen) return;
+    wpCheckFehler = 'Verbindung oder Server nicht erreichbar. Bitte erneut versuchen.';
+    wpCheckRender(); return;
+  }
+  let daten = null;
+  try { daten = await antwort.json(); } catch (x) { daten = null; }
+  if (gen !== wpCheckGen) return;
+  if (antwort.status === 401 || antwort.status === 403) wpCheckFehler = 'Die Büro-Sitzung ist abgelaufen oder nicht berechtigt. Bitte erneut anmelden.';
+  else if (!antwort.ok || !daten || daten.ok === false) wpCheckFehler = `Die Planungsprüfung konnte nicht geladen werden (HTTP ${antwort.status}).`;
+  else wpCheckDaten = daten.data || null;   // Antwort: { ok: true, data: { zeitraum, hinweise, … } }
+  wpCheckRender();
+}
+function wpCheckRender() {
+  const panel = document.getElementById('wp-check-panel');
+  if (!panel) return;
+  const kopf = '<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:baseline;margin-bottom:8px">'
+    + '<strong>Planungsprüfung</strong><span style="font-size:12px;color:var(--muted,#8a8f98)">nur lesend · ändert keine Planung</span></div>';
+  let inhalt;
+  if (wpCheckFehler) inhalt = `<div style="color:#e05050;margin-bottom:8px">${bzEsc(wpCheckFehler)}</div><button class="btn btn-secondary btn-sm" onclick="wpCheckLaden()">Erneut versuchen</button>`;
+  else if (!wpCheckDaten) inhalt = '<div style="color:var(--muted,#8a8f98)">Prüfung wird geladen …</div>';
+  else inhalt = wpCheckInhalt(wpCheckDaten);
+  panel.innerHTML = kopf + inhalt;
+}
+function wpCheckInhalt(d) {
+  const h = Array.isArray(d.hinweise) ? d.hinweise : [];
+  const fehler = h.filter(x => x.schwere === 'error').length;
+  const warnungen = h.filter(x => x.schwere === 'warning').length;
+  const infos = h.filter(x => x.schwere === 'info').length;
+  const sicht = h.filter(x => wpCheckFilter === 'alle' || x.code === wpCheckFilter
+    || (wpCheckFilter === 'fehler' && x.schwere === 'error') || (wpCheckFilter === 'warnungen' && x.schwere === 'warning'));
+  const optionen = [['alle', 'Alle Hinweise'], ['fehler', 'Nur Fehler'], ['warnungen', 'Nur Warnungen']]
+    .concat(Object.keys(WP_CHECK_TEXT).map(c => [c, WP_CHECK_TEXT[c]]));
+  const auswahl = `<select aria-label="Filter der Planungsprüfung" style="margin-bottom:8px" onchange="wpCheckFilter=this.value;wpCheckRender()">`
+    + optionen.map(([v, t]) => `<option value="${bzEsc(v)}"${v === wpCheckFilter ? ' selected' : ''}>${bzEsc(t)}</option>`).join('') + '</select>';
+  const zusammen = `<div style="display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin-bottom:8px">`
+    + `<span>Konflikte gesamt: <strong>${h.length}</strong></span><span>Fehler: <strong>${fehler}</strong></span>`
+    + `<span>Warnungen: <strong>${warnungen}</strong></span><span>Hinweise: <strong>${infos}</strong></span></div>`;
+  const zeitraum = d.zeitraum ? `<div style="font-size:12px;color:var(--muted,#8a8f98);margin-bottom:6px">Zeitraum ${wpCheckDatumText(d.zeitraum.from)} bis ${wpCheckDatumText(d.zeitraum.to)}</div>` : '';
+  const liste = sicht.length
+    ? `<ul style="list-style:none;margin:0;padding:0">${sicht.map(wpCheckZeile).join('')}</ul>`
+    : '<div style="color:var(--muted,#8a8f98)">Keine Hinweise für diese Auswahl.</div>';
+  return zusammen + zeitraum + auswahl + liste;
+}
+function wpCheckZeile(x) {
+  const titel = WP_CHECK_TEXT[x.code] || x.code;
+  const teile = [];
+  if (x.datum) teile.push(wpCheckDatumText(x.datum));
+  if (x.name) teile.push(x.name); else if (x.bsId != null) teile.push('Baustelle ' + x.bsId);
+  if (x.maId != null) teile.push('Monteur ' + x.maId);
+  if (Array.isArray(x.tage)) teile.push(x.tage.map(wpCheckDatumText).join(', '));
+  const details = [`Code: ${x.code}`, `Schwere: ${WP_CHECK_SCHWERE[x.schwere] || x.schwere}`];
+  if (x.schluessel) details.push('Eintrag: ' + x.schluessel);
+  if (x.status) details.push('Status: ' + x.status);
+  if (x.von && x.bis) details.push(`Zeitraum: ${wpCheckDatumText(x.von)} bis ${wpCheckDatumText(x.bis)}`);
+  if (Array.isArray(x.bsIds)) details.push('Baustellen-IDs: ' + x.bsIds.join(', '));
+  if (Array.isArray(x.felder)) details.push('Fehlende Angaben: ' + x.felder.join(', '));
+  return `<li style="border-bottom:1px solid var(--border,#2a2f38);padding:8px 0"><details><summary><strong>${bzEsc(titel)}</strong>`
+    + `${teile.length ? ' · ' + bzEsc(teile.join(' · ')) : ''}</summary>`
+    + `<div style="font-size:12px;margin-top:6px;line-height:1.6">${details.map(bzEsc).join('<br>')}</div></details></li>`;
+}
 
 // ── WOCHENPLAN KERN ────────────────────────────────────
 // Plan-Key: plan[datum][`ma${maId}`] = { bsId, farbeHex, notiz }
