@@ -2785,6 +2785,9 @@ function loginPickerFiltern(query) {
   }
   loginPickerRendern(query);
 }
+// Liste beim Laden der Seite holen, damit sie vor der ersten Eingabe bereitsteht.
+loginAdminsLaden();
+
 function loginPickerWaehlen(name) {
   const input = document.getElementById('login-name');
   input.value = name;
