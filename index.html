@@ -456,7 +456,7 @@
         <div style="position:relative">
           <input type="text" id="login-name" autocomplete="off" placeholder="Tippen oder klicken…"
             style="width:100%;padding:10px;font-size:14px;box-sizing:border-box"
-            data-hidden-id="login-name-id"
+            onfocus="loginPickerOpen()" onclick="loginPickerOpen()" oninput="loginPickerFiltern(this.value)"
             autocomplete="username">
           <input type="hidden" id="login-name-id" value="">
         </div>
@@ -2744,12 +2744,48 @@ document.addEventListener('click', e => {
 });
 
 // ── LOGIN PICKER (nutzt universellen Picker) ──
-function loginPickerOpen() {
+// Administratorliste kommt vom Worker (nur Anzeigenamen aktiver Administratoren). Keine PINs, keine Mitarbeiterdaten.
+let loginAdminListe = [];
+async function loginAdminsLaden() {
+  try {
+    if (!window.lagertoolPilotWorkerAllowed(LT_WORKER_URL)) return;
+    const res = await fetch(LT_WORKER_URL + '/app/office/admins', { cache: 'no-store', credentials: 'omit' });
+    const data = res.ok ? await res.json() : null;
+    loginAdminListe = Array.isArray(data?.admins) ? data.admins.map(a => String(a?.name || '')).filter(Boolean) : [];
+  } catch (e) { loginAdminListe = []; }
+}
+function loginPickerRendern(query) {
   const input = document.getElementById('login-name');
-  spOpen(input, 'ma', (maId, name) => {
-    document.getElementById('login-name-id').value = maId;
-    document.getElementById('login-pin').focus();
+  let dd = input.parentElement.querySelector('.sp-dropdown');
+  if (!dd) {
+    dd = document.createElement('div');
+    dd.className = 'sp-dropdown';
+    input.parentElement.style.position = 'relative';
+    input.parentElement.appendChild(dd);
+  }
+  const q = String(query || '').trim().toLowerCase();
+  const treffer = loginAdminListe.filter(n => !q || n.toLowerCase().includes(q));
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  dd.innerHTML = treffer.map(n => `<div class="sp-item" data-name="${esc(n)}"><span>${esc(n)} 👑</span></div>`).join('')
+    || '<div class="sp-item disabled"><span>Keine Administratoren gefunden – Namen bitte eintippen</span></div>';
+  dd.querySelectorAll('.sp-item[data-name]').forEach(el => {
+    el.onclick = () => loginPickerWaehlen(el.getAttribute('data-name'));
   });
+  dd.classList.add('open');
+}
+async function loginPickerOpen() {
+  await loginAdminsLaden();
+  loginPickerRendern(document.getElementById('login-name')?.value || '');
+}
+function loginPickerFiltern(query) {
+  loginPickerRendern(query);
+}
+function loginPickerWaehlen(name) {
+  const input = document.getElementById('login-name');
+  input.value = name;
+  const dd = input.parentElement.querySelector('.sp-dropdown');
+  if (dd) dd.classList.remove('open');
+  document.getElementById('login-pin').focus();
 }
 
 // ── FAHRZEUG-MODAL PICKER (nutzt universellen Picker) ──
