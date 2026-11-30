@@ -185,8 +185,14 @@
     }
     if(data.kind==='site'){
       result.append(el('h3',data.site.name||'Baustelle'));
-      fields(result,data.site,['adresse','kunde','auftragsnummer','kommission','von','bis','startzeit','montagebeschreibung']);point(result,data.meetingPoint);contacts(result,data.site.ansprechpartner);
+      for(const l of data.lines||[])line(result,l.label,l.value);
+      contacts(result,data.ansprechpartner);
       result.append(button('Pläne',()=>ask({tool:'site_documents',args:{siteId:data.siteId}})));
+    }
+    if(data.kind==='info'){
+      if(data.title)result.append(el('h3',data.title));
+      for(const l of data.lines||[])line(result,l.label,l.value);
+      if(data.siteId)result.append(button('Pläne',()=>ask({tool:'site_documents',args:{siteId:data.siteId}})));
     }
     if(data.kind==='ride')for(const ride of data.carpools||[]){
       const card=el('article');card.append(el('h3',ride.siteName||'Baustelle'));
@@ -282,10 +288,7 @@
     werkzeuge:[['Werkzeug defekt',()=>requestForm('tool_repair')],
       ['Werkzeug zurückgeben',()=>toolReturn()],
       ['Werkzeugübersicht',()=>toolOverview()]],
-    bestellungen:[['Material bestellen',()=>materialOrder()],
-      ['Material anfragen',()=>requestForm('material_request')],
-      ['Meine Bestellungen',()=>ownOrders()]],
-    dokumente:[['Pläne anzeigen',()=>ask({tool:'site_documents',args:{}})],
+    dokumente:[['Pläne anzeigen',()=>ask({message:'Zeige die Pläne'})],
       ['Dokument hochladen',()=>uploadInformation()]],
     postfach:[['Meine Ferienanträge',()=>ask({tool:'my_vacations',args:{}})],
       ['Meine Nachrichten',()=>showInbox()],
@@ -560,7 +563,7 @@
   function mount(){
     if(panel)return;
     const style=el('style',`#monteur-assistant-launch{position:fixed;right:16px;bottom:85px;z-index:2000;padding:12px 18px;border-radius:24px;background:#155e4b;color:white;border:0;font-weight:700}#monteur-assistant{position:fixed;right:12px;bottom:85px;z-index:2100;width:min(660px,calc(100vw - 16px));max-height:92vh;overflow:auto;background:#fff;color:#152820;border:1px solid #cad7d0;border-radius:16px;box-shadow:0 12px 48px #0003;padding:18px;font:14px system-ui}#monteur-assistant[hidden],#monteur-assistant-launch[hidden]{display:none}#monteur-assistant button{padding:10px;margin:4px;border:1px solid #b4c8bc;border-radius:8px;background:#eef5ef;color:#183b2b;cursor:pointer}#monteur-assistant .assistant-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:8px 0 16px}#monteur-assistant .assistant-actions button{min-height:55px;padding:12px;font-weight:650}#monteur-assistant .assistant-back{background:#e0ebe4}#monteur-assistant button:disabled{opacity:.5;cursor:wait}#monteur-assistant textarea,#monteur-assistant input{display:block;width:100%;box-sizing:border-box;margin:6px 0 12px;padding:10px;border:1px solid #a4b9ae;border-radius:7px}#monteur-assistant label{display:block;margin-top:10px}#monteur-assistant article{border-top:1px solid #dce5df;margin-top:12px;padding-top:8px}#monteur-assistant p{white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0}#assistant-errors{color:#a22525}`);
-    style.textContent += '.assistant-notice{position:fixed;right:16px;top:16px;z-index:9999;background:#fff;color:#17372b;border:2px solid #337e61;box-shadow:0 12px 38px #0003;padding:16px;border-radius:12px;max-width:min(420px,calc(100vw - 32px));font:15px system-ui}.assistant-notice button{padding:9px;margin:4px;background:#e9f5ee;border:1px solid #a1c1ae;border-radius:8px;cursor:pointer}';
+    style.textContent += '#monteur-assistant.inline{position:static;width:100%;max-width:none;max-height:none;box-shadow:none;margin:0 0 14px;padding:14px;box-sizing:border-box}.assistant-notice{position:fixed;right:16px;top:16px;z-index:9999;background:#fff;color:#17372b;border:2px solid #337e61;box-shadow:0 12px 38px #0003;padding:16px;border-radius:12px;max-width:min(420px,calc(100vw - 32px));font:15px system-ui}.assistant-notice button{padding:9px;margin:4px;background:#e9f5ee;border:1px solid #a1c1ae;border-radius:8px;cursor:pointer}';
     document.body.append(style);
     launcher=button('Assistent',()=>{if(!panel.hidden)stopVoice();panel.hidden=!panel.hidden;if(!panel.hidden)input.focus();});launcher.id='monteur-assistant-launch';launcher.hidden=true;
     panel=el('section');panel.id='monteur-assistant';panel.hidden=true;panel.setAttribute('aria-label','Monteur-Assistent');
@@ -568,7 +571,7 @@
     panel.append(el('p','Frage mich nach deinen Baustellen, Adressen, Kontakten, Arbeitsbeginn, Plänen oder Berichten. Die Antworten kommen aus dem LagerTool – ohne zusätzliche KI.'));
     sectionMenu=el('div');sectionMenu.className='assistant-actions';
     for(const [id,title] of [['baustellen','🏗️ Baustellen'],['fahrzeuge','🚐 Fahrzeuge'],
-      ['werkzeuge','🧰 Werkzeuge'],['bestellungen','📦 Bestellungen'],['dokumente','📁 Dokumente'],
+      ['werkzeuge','🧰 Werkzeuge'],['dokumente','📁 Dokumente'],
       ['postfach','📬 Nachrichten']])sectionMenu.append(button(title,()=>showSection(id)));
     vacationButton=button('Ferien beantragen',()=>ask({tool:'vacation_request',args:{}}));vacationButton.id='assistant-vacation-launch';vacationButton.hidden=true;
     montageButton=button('Montageaufgebot suchen',()=>{global.MonteurMontage?.open(result);});montageButton.id='assistant-montage-launch';montageButton.hidden=true;
@@ -577,14 +580,15 @@
     panel.append(sectionMenu);
     const shortcutDetails=el('details');const quickSummary=el('summary','Schnellfragen (optional)');shortcutDetails.append(quickSummary);
     const shortcuts=el('div');shortcuts.style.display='grid';shortcuts.style.gridTemplateColumns='repeat(2,minmax(0,1fr))';
+    // Schnellfragen: nur Aufrufe, die der Server unterstützt (Baustellenassistent).
     for(const [label,command] of [
       ['Mein Einsatz morgen',{tool:'my_assignments',args:{date:'morgen'}}],
-      ['Adresse meiner Baustelle',{tool:'site_info',args:{focus:'address'}}],
-      ['Projektleitung / Telefon',{tool:'site_info',args:{focus:'contacts'}}],
-      ['Montageinformationen',{tool:'site_info',args:{focus:'work'}}],
-      ['Pläne anzeigen',{tool:'site_documents',args:{}}],
-      ['Mit wem fahre ich?',{tool:'my_ride',args:{date:'morgen'}}],
-      ['Bericht erfassen',{tool:'report_draft',args:{}}]
+      ['Adresse meiner Baustelle',{message:'Wo ist meine Baustelle? Adresse bitte'}],
+      ['Projektleitung / Telefon',{message:'Wer ist die Ansprechperson und wie ist die Telefonnummer?'}],
+      ['Montageinformationen',{message:'Welche Montageinformationen und Hinweise gibt es?'}],
+      ['Pläne anzeigen',{message:'Zeige die Pläne'}],
+      ['Hotel',{message:'In welchem Hotel übernachten wir?'}],
+      ['Heute ergänzt',{message:'Welche Informationen wurden heute zur Baustelle ergänzt?'}]
     ])shortcuts.append(button(label,()=>ask(command)));
     shortcutDetails.append(shortcuts);panel.append(shortcutDetails);
     const label=el('label','Deine Anfrage');input=el('textarea');input.id='assistant-message';input.maxLength=4000;input.placeholder='z. B. Adresse Mercedes Schlieren oder Wer ist die Projektleitung?';input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const message=input.value.trim();if(message)ask({message});}});label.append(input);panel.append(label);
@@ -598,9 +602,12 @@
     panel.append(voiceStatus);
     panel.append(button('Senden',()=>{const message=input.value.trim();if(message)return ask({message});}));
     errorBox=el('div');errorBox.id='assistant-errors';errorBox.setAttribute('role','alert');result=el('div');result.id='assistant-result';result.setAttribute('aria-live','polite');panel.append(errorBox,result);
-    document.body.append(launcher,panel);
+    const inline=document.getElementById('assistant-inline');
+    if(inline){panel.classList.add('inline');inline.append(panel);}else{document.body.append(launcher,panel);}
   }
   function reset(){global.MonteurMontage?.reset();if(montageButton)montageButton.hidden=true;stopInboxPolling();stopVoice();epoch++;busy=false;vacationAvailable=false;if(!panel)return;result.replaceChildren();errorBox.replaceChildren();input.value='';panel.hidden=true;launcher.hidden=true;if(vacationButton)vacationButton.hidden=true;setBusy(false);}
-  global.MonteurAssistant={ask,mount,show(){mount();launcher.hidden=false;startInboxPolling();loadVacationFeature();showHome();},reset};
+  global.MonteurAssistant={ask,mount,show(){mount();launcher.hidden=false;startInboxPolling();loadVacationFeature();showHome();},
+    // Eingebettet oberhalb des Wochenplans: immer sichtbar, kein schwebendes Fenster.
+    showInline(){mount();if(!panel||!panel.classList.contains('inline'))return;panel.hidden=false;loadVacationFeature();showHome();},reset};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
 })(typeof window!=='undefined'?window:globalThis);

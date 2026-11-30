@@ -281,6 +281,7 @@
 
 <!-- PAGE: WOCHENPLAN -->
 <div id="page-wochenplan" class="page">
+  <div id="assistant-inline"></div>
   <h1>📅 Wochenplan</h1>
   <p class="subtitle" id="wp-subtitle"></p>
   <div style="display:flex;gap:8px;margin-bottom:14px">
@@ -743,6 +744,7 @@ function doLogout() {
 function finishLogin() {
   if (!MonteurApi.hasSession() || !currentLoginUser) return;
   window.MonteurAssistant?.show();
+  window.MonteurAssistant?.showInline();
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('header-name').textContent = currentLoginUser.vorname + ' ' + (currentLoginUser.nachname||'');
   showPage('bestellung');
