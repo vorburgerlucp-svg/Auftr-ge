@@ -205,7 +205,8 @@
       <div class="sp-wrap">
         <label>Name</label>
         <input type="text" id="login-name" placeholder="Name eingeben…" autocomplete="off"
-          >
+          onfocus="monteurNameOeffnen()" onclick="monteurNameOeffnen()" oninput="monteurNameFiltern(this.value)">
+        <div class="sp-dropdown" id="login-name-liste"></div>
         <input type="hidden" id="login-name-id" value="">
       </div>
       <label>PIN</label>
@@ -634,6 +635,49 @@ document.addEventListener('click', e => {
     if (!dd.parentElement.contains(e.target)) dd.classList.remove('open');
   });
 });
+
+// Namenssuche: Namen aller aktiven Monteure und Administratoren vom Worker (nur Anzeigenamen).
+// Suche ab dem ersten Buchstaben, Gross-/Kleinschreibung egal, Vor- und Nachname.
+let monteurNamenListe = [];
+const monteurNormSuche = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ').trim();
+async function monteurNamenLaden() {
+  try {
+    if (!MONTEUR_TEST_HOST_OK) return;
+    const res = await fetch(MONTEUR_WORKER_URL + '/app/monteur/namen', { cache: 'no-store', credentials: 'omit' });
+    const data = res.ok ? await res.json() : null;
+    monteurNamenListe = Array.isArray(data?.namen) ? data.namen.map(n => String(n?.name || '')).filter(Boolean) : [];
+  } catch (e) { monteurNamenListe = []; }
+}
+function monteurNamenRendern(query) {
+  const dd = document.getElementById('login-name-liste');
+  if (!dd) return;
+  const q = monteurNormSuche(query);
+  const treffer = monteurNamenListe.filter(n => {
+    if (!q) return true;
+    const nn = monteurNormSuche(n);
+    const umgekehrt = monteurNormSuche(n.split(' ').reverse().join(' '));
+    return nn.startsWith(q) || nn.includes(' ' + q) || umgekehrt.startsWith(q) || umgekehrt.includes(' ' + q);
+  });
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  dd.innerHTML = treffer.map(n => `<div class="sp-item" data-name="${esc(n)}">${esc(n)}</div>`).join('')
+    || '<div class="sp-item" style="color:var(--muted)">Kein Treffer</div>';
+  dd.querySelectorAll('.sp-item[data-name]').forEach(el => {
+    el.onclick = () => monteurNameWaehlen(el.getAttribute('data-name'));
+  });
+  dd.classList.add('open');
+}
+async function monteurNameOeffnen() {
+  await monteurNamenLaden();
+  monteurNamenRendern(document.getElementById('login-name')?.value || '');
+}
+function monteurNameFiltern(query) {
+  monteurNamenRendern(query);
+}
+function monteurNameWaehlen(name) {
+  document.getElementById('login-name').value = name;
+  document.getElementById('login-name-liste')?.classList.remove('open');
+  document.getElementById('login-pin').focus();
+}
 
 async function doLogin() {
   const errEl = document.getElementById('login-error');
