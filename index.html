@@ -11925,12 +11925,16 @@ function applyFirebaseConfig() {
 }
 
 function initFirebase(url, key, pid, appid) {
-  if (pid !== 'demo-lagertool' || !['127.0.0.1', 'localhost'].includes(location.hostname)) throw Error('pilot_emulator_required');
+  const lokalTest = pid === 'demo-lagertool' && ['127.0.0.1', 'localhost'].includes(location.hostname);
+  const produktiv = pid === 'wochenplanung-6b50a' && url === 'https://wochenplanung-6b50a-default-rtdb.europe-west1.firebasedatabase.app' && location.hostname === 'vorburgerlucp-svg.github.io';
+  if (!lokalTest && !produktiv) throw Error('firebase_projekt_nicht_erlaubt');
   window._fbPid = pid;
   try {
     const app = firebase.initializeApp({ apiKey: key, databaseURL: url, projectId: pid, appId: appid || '1:0:web:0' });
-    app.auth().useEmulator('http://127.0.0.1:9099');
-    app.database().useEmulator('127.0.0.1', 9000);
+    if (lokalTest) {
+      app.auth().useEmulator('http://127.0.0.1:9099');
+      app.database().useEmulator('127.0.0.1', 9000);
+    }
     console.log('[Firebase] app initialized (ohne Anmeldung, wartet auf Büro-Login)');
   } catch (e) {
     console.error('[Firebase] init error', e);
@@ -12706,11 +12710,13 @@ if (state.config.adminPw) { const el = document.getElementById('cfg-admin-pw'); 
 
 // Firebase: immer hardcoded Config verwenden (Netlify)
 window.addEventListener('load', function() {
-  if (!['127.0.0.1', 'localhost'].includes(location.hostname)) return;
-  const FB_URL    = 'https://demo-lagertool-default-rtdb.firebaseio.com';
-  const FB_KEY    = 'demo-local-key';
-  const FB_PID    = 'demo-lagertool';
-  const FB_APPID  = '1:0:web:local';
+  const istLokal = ['127.0.0.1', 'localhost'].includes(location.hostname);
+  const istProduktion = location.hostname === 'vorburgerlucp-svg.github.io';
+  if (!istLokal && !istProduktion) return;
+  const FB_URL    = istLokal ? 'https://demo-lagertool-default-rtdb.firebaseio.com' : 'https://wochenplanung-6b50a-default-rtdb.europe-west1.firebasedatabase.app';
+  const FB_KEY    = istLokal ? 'demo-local-key' : 'AIzaSyBwCjK7nzs8BV3GyFTouVFK16aUWGTntu4';
+  const FB_PID    = istLokal ? 'demo-lagertool' : 'wochenplanung-6b50a';
+  const FB_APPID  = istLokal ? '1:0:web:local' : '1:715914728927:web:7630a296888f052c8f606a';
   // Felder befüllen
   const u = document.getElementById('cfg-fb-url');
   const k = document.getElementById('cfg-fb-apikey');
