@@ -671,6 +671,11 @@ async function monteurNameOeffnen() {
   monteurNamenRendern(document.getElementById('login-name')?.value || '');
 }
 function monteurNameFiltern(query) {
+  // Tippen vor dem Laden der Liste: erst laden, dann filtern.
+  if (!monteurNamenListe.length) {
+    monteurNamenLaden().then(() => monteurNamenRendern(document.getElementById('login-name')?.value || ''));
+    return;
+  }
   monteurNamenRendern(query);
 }
 function monteurNameWaehlen(name) {

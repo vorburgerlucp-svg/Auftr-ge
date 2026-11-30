@@ -2778,6 +2778,11 @@ async function loginPickerOpen() {
   loginPickerRendern(document.getElementById('login-name')?.value || '');
 }
 function loginPickerFiltern(query) {
+  // Tippen vor dem Laden der Liste: erst laden, dann filtern.
+  if (!loginAdminListe.length) {
+    loginAdminsLaden().then(() => loginPickerRendern(document.getElementById('login-name')?.value || ''));
+    return;
+  }
   loginPickerRendern(query);
 }
 function loginPickerWaehlen(name) {
