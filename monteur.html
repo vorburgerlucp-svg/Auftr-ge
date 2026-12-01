@@ -351,7 +351,7 @@
     <span class="ico">📊</span><span class="lbl">Baustellen</span>
   </button>
   <button class="nav-item" data-page="wochenplan" onclick="showPage('wochenplan')">
-    <span class="ico">📅</span><span class="lbl">Plan</span>
+    <span class="ico">📅</span><span class="lbl">Assistent / Plan</span>
   </button>
   <button class="nav-item" data-page="meldungen" onclick="showPage('meldungen')">
     <span class="ico">🔔</span><span class="lbl">Meldungen</span>
@@ -747,7 +747,7 @@ function finishLogin() {
   window.MonteurAssistant?.showInline();
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('header-name').textContent = currentLoginUser.vorname + ' ' + (currentLoginUser.nachname||'');
-  showPage('bestellung');
+  showPage('wochenplan');
   updateMeldungenBadge();
   updateVerrechnungReminder();
 }
@@ -763,6 +763,7 @@ function showPage(id, silent) {
   const navBtn = document.querySelector('.nav-item[data-page="'+id+'"]');
   if (navBtn) navBtn.classList.add('active');
 
+  if (id !== 'bestellung') document.getElementById('cart-bar').classList.remove('show');
   if (id === 'bestellung') { renderKatPills(); renderArtikelGrid(); renderCartBar(); }
   if (id === 'baustatus') renderBaustatus();
   if (id === 'wochenplan') renderWochenplan();
@@ -781,7 +782,7 @@ function switchBestTab(tab) {
     const btn = document.getElementById('best-tab-'+t+'-btn');
     if (btn) btn.className = 'btn btn-sm' + (t===tab ? ' btn-primary' : '');
   });
-  document.getElementById('cart-bar').classList.toggle('show', tab === 'bestellen' && cart.length > 0);
+  document.getElementById('cart-bar').classList.toggle('show', document.getElementById('page-bestellung').classList.contains('active') && tab === 'bestellen' && cart.length > 0);
   if (tab === 'offen') renderOrderList('offen');
   if (tab === 'geliefert') renderOrderList('geliefert');
   if (tab === 'retouren') renderRetouren();
@@ -843,7 +844,7 @@ function changeCartQty(artikelId, delta) {
 }
 function renderCartBar() {
   const bar = document.getElementById('cart-bar');
-  if (bestTab !== 'bestellen' || !cart.length) { bar.classList.remove('show'); return; }
+  if (!document.getElementById('page-bestellung').classList.contains('active') || bestTab !== 'bestellen' || !cart.length) { bar.classList.remove('show'); return; }
   bar.classList.add('show');
   const totalQty = cart.reduce((s,c)=>s+c.menge,0);
   document.getElementById('cart-bar-text').textContent = `${cart.length} Artikel (${totalQty} Stk) im Warenkorb`;
