@@ -279,7 +279,7 @@
   const SECTIONS={
     baustellen:[['Mein Einsatz heute',()=>ask({tool:'my_assignments',args:{date:'heute'}})],
       ['Mein Einsatz morgen',()=>ask({tool:'my_assignments',args:{date:'morgen'}})],
-      ['Baustellenadresse',()=>ask({tool:'site_info',args:{focus:'address'}})],
+      ['Baustelle suchen',()=>siteSearch()],['Baustellenadresse',()=>ask({tool:'site_info',args:{focus:'address'}})],
       ['Tagesrapport',()=>ask({tool:'report_draft',args:{}})],
       ['Mangel / Problem melden',()=>requestForm('site_issue')]],
     fahrzeuge:[['Service anfragen',()=>requestForm('vehicle_service')],
@@ -288,7 +288,7 @@
     werkzeuge:[['Werkzeug defekt',()=>requestForm('tool_repair')],
       ['Werkzeug zurückgeben',()=>toolReturn()],
       ['Werkzeugübersicht',()=>toolOverview()]],
-    dokumente:[['Pläne anzeigen',()=>ask({message:'Zeige die Pläne'})],
+    dokumente:[['Pläne anzeigen',()=>ask({tool:'site_documents',args:{}})],
       ['Dokument hochladen',()=>uploadInformation()]],
     postfach:[['Meine Ferienanträge',()=>ask({tool:'my_vacations',args:{}})],
       ['Meine Nachrichten',()=>showInbox()],
@@ -301,8 +301,15 @@
     back.className='assistant-back';result.append(back);
     return result;
   }
+  function siteSearch(){
+    sectionMenu.hidden=true;header('Welche Baustelle suchst du?');
+    const field=formField(result,'Auftragsnummer, Kunde oder Ort');
+    const submit=()=>{const query=field.value.trim();if(!query){failure(new Error('Bitte einen Suchbegriff eingeben.'));return;}return ask({tool:'site_info',args:{query,focus:'all'}});};
+    field.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});
+    result.append(button('Baustelle suchen',submit));
+  }
   function showHome(){
-    sectionMenu.hidden=false;
+    sectionMenu.hidden=false;errorBox.replaceChildren();
     result.replaceChildren(el('p','Wähle oben einen Bereich. Du musst keine Befehle schreiben.'));
   }
   function showSection(section){
@@ -568,7 +575,7 @@
     launcher=button('Assistent',()=>{if(!panel.hidden)stopVoice();panel.hidden=!panel.hidden;if(!panel.hidden)input.focus();});launcher.id='monteur-assistant-launch';launcher.hidden=true;
     panel=el('section');panel.id='monteur-assistant';panel.hidden=true;panel.setAttribute('aria-label','Monteur-Assistent');
     panel.append(el('h2','Dein Assistent'),button('Schliessen',()=>{stopVoice();panel.hidden=true;}));
-    panel.append(el('p','Frage mich nach deinen Baustellen, Adressen, Kontakten, Arbeitsbeginn, Plänen oder Berichten. Die Antworten kommen aus dem LagerTool – ohne zusätzliche KI.'));
+    panel.append(el('p','Was möchtest du wissen oder erledigen? Wähle einen Bereich. Die Antworten stammen aus dem LagerTool.'));
     sectionMenu=el('div');sectionMenu.className='assistant-actions';
     for(const [id,title] of [['baustellen','🏗️ Baustellen'],['fahrzeuge','🚐 Fahrzeuge'],
       ['werkzeuge','🧰 Werkzeuge'],['dokumente','📁 Dokumente'],
@@ -578,29 +585,29 @@
     panel.append(montageButton);
     panel.append(vacationButton);
     panel.append(sectionMenu);
-    const shortcutDetails=el('details');const quickSummary=el('summary','Schnellfragen (optional)');shortcutDetails.append(quickSummary);
+    const shortcutDetails=el('details');const quickSummary=el('summary','Direkte Abfragen');shortcutDetails.append(quickSummary);
     const shortcuts=el('div');shortcuts.style.display='grid';shortcuts.style.gridTemplateColumns='repeat(2,minmax(0,1fr))';
     // Schnellfragen: nur Aufrufe, die der Server unterstützt (Baustellenassistent).
     for(const [label,command] of [
       ['Mein Einsatz morgen',{tool:'my_assignments',args:{date:'morgen'}}],
-      ['Adresse meiner Baustelle',{message:'Wo ist meine Baustelle? Adresse bitte'}],
-      ['Projektleitung / Telefon',{message:'Wer ist die Ansprechperson und wie ist die Telefonnummer?'}],
-      ['Montageinformationen',{message:'Welche Montageinformationen und Hinweise gibt es?'}],
-      ['Pläne anzeigen',{message:'Zeige die Pläne'}],
-      ['Hotel',{message:'In welchem Hotel übernachten wir?'}],
-      ['Heute ergänzt',{message:'Welche Informationen wurden heute zur Baustelle ergänzt?'}]
+      ['Adresse meiner Baustelle',{tool:'site_info',args:{focus:'address'}}],
+      ['Projektleitung / Telefon',{tool:'site_info',args:{focus:'contacts'}}],
+      ['Montageinformationen',{tool:'site_info',args:{focus:'work'}}],
+      ['Pläne anzeigen',{tool:'site_documents',args:{}}],
+
+      ['Mein Einsatz heute',{tool:'my_assignments',args:{date:'heute'}}]
     ])shortcuts.append(button(label,()=>ask(command)));
     shortcutDetails.append(shortcuts);panel.append(shortcutDetails);
-    const label=el('label','Deine Anfrage');input=el('textarea');input.id='assistant-message';input.maxLength=4000;input.placeholder='z. B. Adresse Mercedes Schlieren oder Wer ist die Projektleitung?';input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const message=input.value.trim();if(message)ask({message});}});label.append(input);panel.append(label);
-    addDictation(panel,input,'assistant-voice-question','Frage diktieren');
+    const advanced=el('details');advanced.append(el('summary','Weitere Suche (optional)'));const label=el('label','Deine Anfrage');input=el('textarea');input.id='assistant-message';input.maxLength=4000;input.placeholder='z. B. Adresse Mercedes Schlieren oder Wer ist die Projektleitung?';input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const message=input.value.trim();if(message)ask({message});}});label.append(input);advanced.append(label);
+    addDictation(advanced,input,'assistant-voice-question','Frage diktieren');
     if(speechAvailable()){
-      panel.append(el('p','Datenschutz: Die Spracherkennung kann Audio an den Dienst des Browseranbieters übertragen. Sie startet nur mit deinem Klick. Prüfe den erkannten Text vor dem Senden.'));
+      advanced.append(el('p','Datenschutz: Die Spracherkennung kann Audio an den Dienst des Browseranbieters übertragen. Sie startet nur mit deinem Klick. Prüfe den erkannten Text vor dem Senden.'));
     }else{
-      panel.append(el('p','Spracheingabe hier nicht verfügbar. Die Texteingabe funktioniert weiterhin.'));
+      advanced.append(el('p','Spracheingabe hier nicht verfügbar. Die Texteingabe funktioniert weiterhin.'));
     }
     voiceStatus=el('p');voiceStatus.id='assistant-voice-status';voiceStatus.setAttribute('role','status');voiceStatus.setAttribute('aria-live','polite');
-    panel.append(voiceStatus);
-    panel.append(button('Senden',()=>{const message=input.value.trim();if(message)return ask({message});}));
+    advanced.append(voiceStatus);
+    advanced.append(button('Senden',()=>{const message=input.value.trim();if(message)return ask({message});}));panel.append(advanced);
     errorBox=el('div');errorBox.id='assistant-errors';errorBox.setAttribute('role','alert');result=el('div');result.id='assistant-result';result.setAttribute('aria-live','polite');panel.append(errorBox,result);
     const inline=document.getElementById('assistant-inline');
     if(inline){panel.classList.add('inline');inline.append(panel);}else{document.body.append(launcher,panel);}

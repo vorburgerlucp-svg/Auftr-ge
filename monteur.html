@@ -285,9 +285,9 @@
   <h1>📅 Wochenplan</h1>
   <p class="subtitle" id="wp-subtitle"></p>
   <div style="display:flex;gap:8px;margin-bottom:14px">
-    <button class="btn btn-sm" onclick="wpNavi(-7)">← Vorwoche</button>
-    <button class="btn btn-sm" onclick="wpHeute()" style="flex:1">Heute</button>
-    <button class="btn btn-sm" onclick="wpNavi(7)">Nächste →</button>
+    <button class="btn btn-sm" onclick="wpHeute(-7)">Letzte KW</button>
+    <button class="btn btn-sm" onclick="wpHeute()" style="flex:1">Diese KW</button>
+    <button class="btn btn-sm" onclick="wpHeute(7)">Nächste KW</button>
   </div>
   <div class="card" id="wp-content"></div>
 </div>
@@ -1498,7 +1498,7 @@ function bsAddTaskPrompt(bauId) {
 // WOCHENPLAN
 // ════════════════════════════════════════════════════════
 function wpNavi(delta) { wpBaseMonday = addDays(wpBaseMonday, delta); renderWochenplan(); }
-function wpHeute() { wpBaseMonday = getMonday(new Date()); renderWochenplan(); }
+function wpHeute(offset=0) { wpBaseMonday = addDays(getMonday(new Date()),offset); renderWochenplan(); }
 
 function renderWochenplan() {
   const ma = currentLoginUser;
@@ -2239,7 +2239,7 @@ function renderProfil() {
 
 </script>
 <script src="monteur-montage.js"></script>
-<script src="monteur-assistant.js?v=80d1bab"></script>
+<script src="monteur-assistant.js?v=guided-20261201"></script>
 <script src="monteur-documents.js"></script>
 </body>
 </html>
