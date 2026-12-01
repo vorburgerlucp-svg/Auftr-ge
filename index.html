@@ -3518,6 +3518,179 @@ function bzFehlertext(e) {
   return 'Der Vorgang konnte nicht abgeschlossen werden.';
 }
 
+// ── Planung (aus dem Standortpilot-Referenzstand uebernommen) ──
+let planungAktiv = false, planungPlan = null;
+
+const PILOT_PLAN_SCHUTZ = true;
+
+const AUSSTEHENDE_PLAN_KEY = 'lagertool_ausstehende_plan';
+
+function planAusstehendAus(lokalPlan, serverPlan) {
+  const ausstehend = {};
+  const lp = lokalPlan || {}, sp = serverPlan || {};
+  const dayKeys = [...new Set([...Object.keys(lp), ...Object.keys(sp)])];
+  for (const d of dayKeys) {
+    const l = lp[d] || {}, r = sp[d] || {};
+    for (const k of new Set([...Object.keys(l), ...Object.keys(r)])) {
+      const lv = l[k], rv = r[k];
+      if (syncKanon(lv, new WeakMap()) === syncKanon(rv, new WeakMap())) continue;
+      // Nur lokale Eintraege (neu oder abweichend) sind ausstehend. Reine Serveranlagen bleiben beim Server.
+      if (lv === undefined) continue;
+      (ausstehend[d] ||= {})[k] = lv;
+    }
+  }
+  return ausstehend;
+}
+
+function planFuerLokalGewinnt(lokal, serverStand) {
+  const ausstehend = planAusstehendAus(lokal.plan, serverStand.plan);
+  return { lokal: Object.assign({}, lokal, { plan: syncKopie(serverStand.plan || {}) }), ausstehend };
+}
+
+function planAusstehendSichern(ausstehend, quelle) {
+  if (!ausstehend || !Object.keys(ausstehend).length) return 0;
+  let zaehl = 0;
+  try {
+    const alt = JSON.parse(localStorage.getItem(AUSSTEHENDE_PLAN_KEY) || '[]');
+    const eintrag = { zeit: new Date().toISOString(), quelle, plan: ausstehend };
+    localStorage.setItem(AUSSTEHENDE_PLAN_KEY, JSON.stringify([...alt, eintrag].slice(-50)));
+    zaehl = Object.values(ausstehend).reduce((n, t) => n + Object.keys(t).length, 0);
+  } catch (e) { console.warn('Ausstehende Plandaten nicht sicherbar', e); }
+  return zaehl;
+}
+
+function planDifferenz(basisPlan, lokalPlan) {
+  const out = [];
+  const bp = basisPlan || {}, lp = lokalPlan || {};
+  for (const d of new Set([...Object.keys(bp), ...Object.keys(lp)])) {
+    const b = bp[d] || {}, l = lp[d] || {};
+    for (const k of new Set([...Object.keys(b), ...Object.keys(l)])) {
+      const bv = b[k], lv = l[k];
+      if (syncKanon(bv, new WeakMap()) === syncKanon(lv, new WeakMap())) continue;
+      out.push({ date: d, key: k, expected: bv === undefined ? null : syncKopie(bv), value: lv === undefined ? null : syncKopie(lv) });
+    }
+  }
+  return out;
+}
+
+async function planDifferenzAnwenden(changes) {
+  const zufall = new Uint8Array(12); crypto.getRandomValues(zufall);
+  const requestId = 'req-' + Array.from(zufall, b => b.toString(16).padStart(2, '0')).join('');
+  try {
+    const res = await bzCall('POST', '/app/admin/planning/apply', { requestId, changes });
+    const abgelehnt = [], angewendet = [];
+    (res.results || []).forEach((r, i) => { const c = changes[i]; if (!c) return; (r.status === 'rejected' ? abgelehnt : angewendet).push({ ...c, grund: r.grund || null }); });
+    return { ok: true, abgelehnt, angewendet, planTage: res.planTage || {} };
+  } catch (e) {
+    return { ok: false, abgelehnt: changes.map(c => ({ ...c, grund: (e && e.code) || 'nicht_gesendet' })), angewendet: [], planTage: {} };
+  }
+}
+
+function planungDreiWege(basis, lokal, server) {
+  const plan = {}, konflikte = [];
+  const gleich = (x, y) => syncKanon(x === undefined ? null : x, new WeakMap()) === syncKanon(y === undefined ? null : y, new WeakMap());
+  const tage = new Set([...Object.keys(basis || {}), ...Object.keys(lokal || {}), ...Object.keys(server || {})]);
+  for (const d of tage) {
+    const b = (basis || {})[d] || {}, l = (lokal || {})[d] || {}, s = (server || {})[d] || {};
+    for (const k of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(s)])) {
+      const bv = b[k], lv = l[k], sv = s[k];
+      let wert;
+      if (gleich(lv, bv)) wert = sv;
+      else if (gleich(sv, bv)) wert = lv;
+      else {
+        wert = sv;
+        if (!gleich(lv, sv)) konflikte.push({ date: d, key: k, lokal: lv === undefined ? null : syncKopie(lv), server: sv === undefined ? null : syncKopie(sv) });
+      }
+      if (wert !== undefined && wert !== null) (plan[d] ||= {})[k] = syncKopie(wert);
+    }
+  }
+  return { plan, konflikte };
+}
+
+function planungServerplanUebernehmen(basisPlan, lokalPlan) {
+  if (!planungAktiv || !planungPlan) return [];
+  const basis = basisPlan || ((syncBase && syncBase.plan && typeof syncBase.plan === 'object') ? syncBase.plan : planungBasisLaden());
+  // Ohne gesicherte Basis (anderer Benutzer, frisch angemeldet, Gerät gewechselt) gibt es keine nachweisbaren lokalen
+  // Änderungen: der Serverplan gilt vollständig. Der lokale Zwischenstand wird dann nicht übernommen.
+  if (!basis) {
+    state.plan = planungPlanKopie();
+    if (syncBase) syncBase.plan = planungPlanKopie();
+    planungBasisSpeichern();
+    return [];
+  }
+  // Ein leerer lokaler Plan (frisch geladene Seite, noch ohne Zwischenstand) ist keine Löschung, sondern „keine lokalen
+  // Änderungen“. Sonst würde ein Neuladen alle Einsätze als lokal gelöscht behandeln.
+  const lokal = lokalPlan || (state && state.plan) || {};
+  const { plan, konflikte } = planungDreiWege(basis, Object.keys(lokal).length ? lokal : basis, planungPlan);
+  state.plan = plan;
+  if (syncBase) syncBase.plan = planungPlanKopie();
+  planungBasisSpeichern();
+  // Nachvollziehbar anzeigen: wiederhergestellte, noch nicht gesendete Änderungen.
+  const offen = planDifferenz(planungPlanKopie(), state.plan || {}).length;
+  if (offen > 0 && !planungWiederherstelltGemeldet) {
+    planungWiederherstelltGemeldet = true;
+    try { toast('Ungesendete Planänderungen', offen + ' lokale Planänderung(en) wiederhergestellt. „Speichern“ sendet sie mit Versionsprüfung; widersprechende Serveränderungen werden nicht überschrieben.', '⚠️'); } catch (_) {}
+  }
+  if (offen === 0) planungWiederherstelltGemeldet = false;
+  if (konflikte.length) {
+    const sichern = {};
+    for (const k of konflikte) (sichern[k.date] ||= {})[k.key] = k.lokal === null ? { _geloescht: true, vorher: k.server } : k.lokal;
+    planAusstehendSichern(sichern, 'parallel-konflikt');
+    try { toast('Parallele Planänderung', konflikte.length + ' lokale Planänderung(en) widersprechen einer neueren Änderung. Der Serverstand gilt; deine Fassung ist gesichert.', '⚠️'); } catch (_) {}
+  }
+  return konflikte;
+}
+
+function planungWurzelBild(obj) {
+  if (planungAktiv && obj && typeof obj === 'object') { delete obj.plan; delete obj.planAenderungen; }
+  return obj;
+}
+
+function planungWurzelLesen(obj) {
+  if (planungAktiv && obj && typeof obj === 'object') obj.plan = planungPlanKopie();
+  return obj;
+}
+
+const planungPlanKopie = () => syncKopie(planungPlan || {});
+
+const PLAN_WARTESCHLANGE_KEY = 'lagertool_planung_warteschlange';
+
+function planWarteschlangeSetzen(changes) {
+  try { localStorage.setItem(PLAN_WARTESCHLANGE_KEY, JSON.stringify({ benutzer: String(lagertoolSitzungMaId ?? ''), at: Date.now(), changes })); } catch (_) {}
+}
+
+function planWarteschlangeLeeren() {
+  try { localStorage.removeItem(PLAN_WARTESCHLANGE_KEY); } catch (_) {}
+}
+
+function planWarteschlangeWiederherstellen() {
+  let v = null;
+  try { const roh = localStorage.getItem(PLAN_WARTESCHLANGE_KEY); v = roh ? JSON.parse(roh) : null; } catch (_) { v = null; }
+  if (!v || !Array.isArray(v.changes) || !lagertoolSitzungMaId || v.benutzer !== String(lagertoolSitzungMaId)) return { wiederhergestellt: 0, konflikte: 0 };
+  const gleich = (x, y) => syncKanon(x === undefined ? null : x, new WeakMap()) === syncKanon(y === undefined ? null : y, new WeakMap());
+  let wieder = 0, konflikte = 0;
+  const sichern = {};
+  for (const c of v.changes) {
+    const serverWert = (planungPlan || {})[c.date]?.[c.key];
+    // Bereits übernommen (Server entspricht dem Zielwert): nichts zu tun.
+    if (c.value !== null && gleich(serverWert, c.value)) continue;
+    if (!gleich(serverWert, c.expected)) {
+      konflikte++;
+      (sichern[c.date] ||= {})[c.key] = c.value === null ? { _geloescht: true, vorher: c.expected } : c.value;
+      continue;
+    }
+    if (!state.plan) state.plan = {};
+    if (c.value === null) {
+      if (state.plan[c.date]) { delete state.plan[c.date][c.key]; if (!Object.keys(state.plan[c.date]).length) delete state.plan[c.date]; }
+    } else {
+      (state.plan[c.date] ||= {})[c.key] = syncKopie(c.value);
+    }
+    wieder++;
+  }
+  if (konflikte) planAusstehendSichern(sichern, 'wiederherstellung-konflikt');
+  return { wiederhergestellt: wieder, konflikte };
+}
+
 async function bzCall(method, path, body, {binary = false} = {}) {
   const version = bzGeneration;
   if (!BZ_PILOT_WORKER_OK) {
