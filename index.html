@@ -7792,7 +7792,7 @@ function renderWochenplan() {
               +'data-key="'+key+'" data-ds="'+ds+'" data-ma="'+m.id+'" data-bs="'+(e.bsId||0)+'" '
               +'style="background:'+bsHex+';color:'+bsText+';font-size:11px;position:relative;min-height:26px;cursor:grab'+(e.terminAbweichung?';border:1px solid #e8574b':'')+'" '
               +'onclick="wpMaCellClick('+maIdAttr(m.id)+',\''+ds+'\',\''+key+'\')">'
-              +bsInfoLink+label+zeitHtml+fzgHtml+terminHtml+(e.notiz?'<span style="opacity:.6;font-size:10px"> '+e.notiz+'</span>':'')+hotelIcon
+              +bsInfoLink+label+(e.provisorisch === true ? '<small> · Provisorisch</small>' : '')+zeitHtml+fzgHtml+terminHtml+(e.notiz?'<span style="opacity:.6;font-size:10px"> '+e.notiz+'</span>':'')+hotelIcon
               +(e.excelAbweichung?'<span title="Excel-Zelle ist leer – Einsatz prüfen" style="position:absolute;bottom:1px;right:3px;font-size:10px">⚠</span>':'')
               +'</div>';
           }).join('');

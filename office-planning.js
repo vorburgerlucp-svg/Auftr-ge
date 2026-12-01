@@ -32,7 +32,7 @@ function render(){
  const rows=(data.entries||[]).filter(r=>!selection.employeeId||String(r.entry?.maId)===String(selection.employeeId));
  if(!rows.length)panel.append(el('p','Keine Einsätze im gewählten Zeitraum.'));
  for(const row of rows){const card=el('article'),entry=row.entry||{},employee=(data.employees||[]).find(e=>e.id===String(entry.maId)),site=(data.sites||[]).find(s=>s.id===String(entry.bsId));
-  card.append(el('h3',row.date+' · '+(employee?.name||entry.maId)),el('p',site?.name||entry.status||'Eintrag'),el('p',entry.notiz||''),button('Einsatz bearbeiten',()=>edit(row)));panel.append(card);}
+  card.append(el('h3',row.date+' · '+(employee?.name||entry.maId)),el('p',site?.name||entry.status||'Eintrag'),el('p',entry.provisorisch===true?'Provisorisch':entry.notiz||''),button('Einsatz bearbeiten',()=>edit(row)));panel.append(card);}
  panel.append(disposition());
  const journal=el('details');journal.append(el('summary','Änderungsprotokoll'));
  for(const item of data.history||[])journal.append(el('p',item.at+' · '+item.by+' · '+(item.action||item.source)));panel.append(journal);
