@@ -585,7 +585,7 @@ async function loadMonteurData() {
     if (!neu.plan[e.datum]) neu.plan[e.datum] = {};
     if(e.status){neu.plan[e.datum]['status_ma'+me.id]={maId:me.id,status:e.status,farbeHex:e.farbeHex,notiz:e.notiz||''};continue;}
     neu.plan[e.datum]['ma' + me.id + '_' + e.datum] = {
-      maId: me.id, bsId: e.siteId, farbeHex: farbe[String(e.siteId)] || '#8a8f98', notiz: e.notiz || ''
+      maId: me.id, bsId: e.siteId, siteName: e.siteName, startzeit: e.startzeit, endzeit: e.endzeit, farbeHex: farbe[String(e.siteId)] || '#8a8f98', notiz: e.notiz || ''
     };
   }
   neu.artikel = artikel.artikel.map(a => ({ id: a.id, name: a.name, einheit: a.einheit, kat: a.kategorie, bestand: a.bestand, min: a.min }));
@@ -1526,9 +1526,9 @@ function renderWochenplan() {
     if (statusEintrag) {
       content = `<span style="color:${statusEintrag.farbeHex||'var(--accent)'}">${statusEintrag.status}</span>`;
     } else if (eintrag) {
-      const bs = (state.baustellen||[]).find(b => b.id === eintrag.bsId);
-      content = `<span style="color:${eintrag.farbeHex||'var(--accent2)'}">${bs?.name || '(Baustelle gelöscht)'}</span>`;
-      if (bs?.startzeit) content += ` <span style="font-size:11px;color:var(--muted)">· ab ${bs.startzeit}</span>`;
+      const bs = (state.baustellen||[]).find(b => String(b.id) === String(eintrag.bsId));
+      content = `<span style="color:${eintrag.farbeHex||'var(--accent2)'}">${escapeHtml(bs?.name || eintrag.siteName || 'Baustelleninformationen nicht verfügbar')}</span>`;
+      if (eintrag.startzeit || bs?.startzeit) content += ` <span style="font-size:11px;color:var(--muted)">· ab ${escapeHtml(eintrag.startzeit || bs.startzeit)}</span>`;
 
       // Team: alle anderen Monteure die am selben Tag auf derselben Baustelle eingeteilt sind
       if (bs) {
@@ -1566,7 +1566,7 @@ function renderWochenplan() {
 
     let bsId = null;
     if (eintrag) {
-      const bs = (state.baustellen||[]).find(b => b.id === eintrag.bsId);
+      const bs = (state.baustellen||[]).find(b => String(b.id) === String(eintrag.bsId));
       if (bs) bsId = bs.id;
     }
     const clickAttr = bsId ? `onclick="wpZeigeBaustelle(${bsId})" style="cursor:pointer"` : '';
