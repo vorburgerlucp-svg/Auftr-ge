@@ -365,7 +365,7 @@
   function siteSearch(){
     sectionMenu.hidden=true;header('Welche Baustelle suchst du?');
     const field=formField(result,'Auftragsnummer, Kunde oder Ort');
-    const submit=()=>{const query=field.value.trim();if(!query){failure(new Error('Bitte einen Suchbegriff eingeben.'));return;}return ask({tool:'site_info',args:{query,focus:'all'}});};
+    const submit=()=>{const query=field.value.trim();if(!query){failure(new Error('Bitte einen Suchbegriff eingeben.'));return;}return ask({message:query});};
     field.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});
     result.append(button('Baustelle suchen',submit));
   }
