@@ -415,6 +415,23 @@
   .wp-tuerkis  { background: #0a5050; color: #a8f0f0; }
   .wp-woche-nav { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
   .wp-kw-badge { font-family: var(--mono); font-size: 13px; color: var(--accent); padding: 4px 12px; background: rgba(232,184,75,.1); border-radius: 6px; border: 1px solid rgba(232,184,75,.3); }
+  /* Compact planner: one calm matrix, full details on opening the entry. */
+  #page-wochenplan { max-width:none; padding:16px 18px; }
+  #page-wochenplan .subtitle { margin-bottom:12px; }
+  #page-wochenplan .wp-container { max-height:72vh; overflow:auto; border:1px solid var(--border); border-radius:8px; }
+  #page-wochenplan .wp-table th { position:sticky; top:0; z-index:4; background:var(--surface2); color:var(--text); min-width:0; padding:8px 5px; }
+  #page-wochenplan .wp-table th.sticky-col { z-index:6; }
+  #page-wochenplan .wp-table td { min-width:0; vertical-align:middle; }
+  #page-wochenplan .wp-table td.sticky-col { color:var(--text); }
+  #page-wochenplan .wp-cell { border:0!important; border-left:3px solid var(--wp-color,var(--border))!important; background:var(--surface2)!important; color:var(--text)!important; border-radius:3px; min-height:32px!important; padding:5px 7px; font-weight:500; line-height:1.35; overflow-wrap:anywhere; position:relative; gap:4px; }
+  #page-wochenplan .wp-cell.leer { background:transparent!important; border:1px solid transparent!important; opacity:.42; }
+  #page-wochenplan .wp-cell.leer:hover,#page-wochenplan .wp-cell.leer:focus-visible { opacity:1; border-color:var(--accent2)!important; }
+  #page-wochenplan .wp-cell.drag-over { outline:2px solid var(--accent2); outline-offset:-2px; opacity:1; }
+  #page-wochenplan .wp-cell.wp-warning { border-left-color:var(--red)!important; background:rgba(232,87,75,.08)!important; }
+  #page-wochenplan .wp-warning-icon { flex-shrink:0; font-size:12px; color:#ff9b90; }
+  #page-wochenplan .wp-cell-label { min-width:0; flex:1; }
+  #page-wochenplan .wp-cell-meta { font-size:10px; color:var(--muted); font-weight:400; }
+  #gpt-assistant-toggle,#gpt-assistant-panel { display:none!important; }
   /* Baustellen-Legende */
   .bs-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; cursor: pointer; margin: 2px; }
   .bs-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
@@ -622,7 +639,7 @@
     <div id="wp-excel-panel" class="card" style="display:none;margin-top:10px;padding:10px 14px"></div>
     <div id="wp-check-panel" class="card" style="display:none;margin-top:10px;padding:12px 14px;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere"></div>
     <!-- Baustellen dieser KW (neutrale Liste) -->
-    <div id="wp-legende" style="margin-top:10px"></div>
+    <details style="margin-top:6px"><summary style="cursor:pointer;color:var(--muted);font-size:12px">Baustellen suchen und anzeigen</summary><div id="wp-legende" style="margin-top:8px"></div></details>
   </div>
 
   <!-- Monteur-Suche (nur Darstellungsfilter) -->
@@ -7315,13 +7332,13 @@ function wpStatusZelleHtml(statusE, m, ds, neben) {
   const anz = unverkn ? excelUnverknuepftAnzeige(exTxt, ds) : null;
   const nebenTxt = neben ? ' · neben Einsatz' : '';
   const inhalt = unverkn
-    ? '<span title="'+bsKwEsc(anz.titel + (neben ? ' – Excel-Eintrag steht neben einem anderen Einsatz dieses Tages' : ''))+'">⚠ '+bsKwEsc(exTxt || 'Baustelle ungeklärt')+'<span style="display:block;font-size:9px;opacity:.8">'+bsKwEsc(anz.label + nebenTxt)+'</span></span>'
+    ? '<span class="wp-warning-icon" title="'+bsKwEsc(anz.titel + (neben ? ' – Excel-Eintrag steht neben einem anderen Einsatz dieses Tages' : ''))+'" aria-label="'+bsKwEsc(anz.label + nebenTxt)+'">⚠</span><span class="wp-cell-label">'+bsKwEsc(exTxt || 'Baustelle ungeklärt')+'</span>'
     : eigentlichStatus
       ? '<span title="Als „Baustelle ungeklärt“ gespeichert – ist ein Planungsstatus">'+bsKwEsc(eigentlichStatus)+' *</span>'
       : bsKwEsc(planStatusAnzeige(statusE)) + (statusE.vacationPending?' · Speicherprüfung offen':'') + (exTxt && excelNorm(exTxt) !== excelNorm(planStatusAnzeige(statusE)) ? '<span style="display:block;opacity:.7;font-size:9px">'+bsKwEsc(exTxt)+'</span>' : '');
-  return '<div class="wp-cell" draggable="true" '
+  return '<div class="wp-cell'+(unverkn?' wp-warning':'')+'" draggable="true" '
     +'data-key="status_ma'+m.id+'" data-ds="'+ds+'" data-ma="'+m.id+'" data-bs="0" '
-    +'style="background:'+sHex+';color:'+sTc+';font-size:11px;min-height:28px;justify-content:center'+(unverkn?';border:1px solid #e8574b':'')+'" '
+    +'style="--wp-color:'+sHex+';background:'+sHex+';color:'+sTc+';font-size:11px;min-height:28px;justify-content:center'+(unverkn?';border:1px solid #e8574b':'')+'" '
     +'onclick="wpMaCellClick('+maIdAttr(m.id)+',\''+ds+'\')">'
     +inhalt+hotelS+abwLeer+'</div>';
 }
@@ -7367,9 +7384,9 @@ function renderWochenplan() {
   // Plan-Key pro Tag und Monteur: ma{maId}_{datum}
   // Baustellen-Kopfzeilen (ein-/ausklappbar)
   if(baustellen.length){
-    const collapsed = window._wpBsCollapsed === true;
+    const collapsed = window._wpBsCollapsed !== false;
     html += '<tr><td colspan="'+cols+'" style="padding:4px 8px;background:var(--surface2);border-bottom:1px solid var(--border)">'
-      +'<button onclick="window._wpBsCollapsed=!window._wpBsCollapsed;renderWochenplan()" '
+      +'<button onclick="window._wpBsCollapsed=window._wpBsCollapsed===false;renderWochenplan()" '
       +'style="background:none;border:none;color:var(--muted);font-size:11px;cursor:pointer;font-weight:700;letter-spacing:.5px">'
       +(collapsed?'▶':'▼')+' BAUSTELLEN ('+baustellen.length+')'+(collapsed?' – eingeklappt':'')+'</button>'
       +'</td></tr>';
@@ -7490,19 +7507,19 @@ function renderWochenplan() {
             const bs=(state.baustellen||[]).find(b=>String(b.id)===String(e.bsId));
             const bsHex=getHex(bs)||'#1a6b3a', bsText=textCol(bsHex);
             // Excel-Originaltext anzeigen (Baustellenname im Tooltip); ohne Excel-Text wie bisher
-            const label=bsKwEsc(e.excelText || (bs?bs.name:'?'));
+            const label='<span class="wp-cell-label">'+bsKwEsc(e.excelText || (bs?bs.name:'?'))+'</span>';
             const hotelTxt = e.hotel || bs?.hotelName || '';
             const hotelIcon = hotelTxt ? '<span title="🏨 '+bsKwEsc(hotelTxt)+'" style="position:absolute;top:2px;right:3px;font-size:10px">🏨</span>' : '';
             const bsInfoLink = bs ? '<span title="Baustelle: '+bsKwEsc(bs.name)+' – Infos öffnen" onclick="event.stopPropagation();showBsModal('+maIdAttr(bs.id)+')" style="cursor:pointer;opacity:.8;font-size:10px;margin-right:3px">ℹ️</span>' : '';
             const zeitTxt = e.startzeit ? (e.startzeit+(e.endzeit?'–'+e.endzeit:'')) : '';
             const zeitHtml = zeitTxt ? '<span style="opacity:.7;font-size:10px"> ⏱'+zeitTxt+'</span>' : '';
             const fzgHtml = e.fahrzeugName ? '<span style="opacity:.7;font-size:10px"> 🚐'+e.fahrzeugName+'</span>' : '';
-            const terminHtml = e.terminAbweichung ? '<span title="'+bsKwEsc(excelTerminText(e.terminAbweichung, bs))+'" style="display:block;font-size:9px;color:#ff8a80">⚠ Termin weicht vom Auftrag ab</span>' : '';
+            const terminHtml = e.terminAbweichung ? '<span title="'+bsKwEsc(excelTerminText(e.terminAbweichung, bs))+'" style="display:block;font-size:12px;color:#ff8a80" aria-label="Termin weicht vom Auftrag ab">⚠</span>' : '';
             return '<div class="wp-cell" draggable="true" '
               +'data-key="'+key+'" data-ds="'+ds+'" data-ma="'+m.id+'" data-bs="'+(e.bsId||0)+'" '
-              +'style="background:'+bsHex+';color:'+bsText+';font-size:11px;position:relative;min-height:26px;cursor:grab'+(e.terminAbweichung?';border:1px solid #e8574b':'')+'" '
+              +'style="--wp-color:'+bsHex+';background:'+bsHex+';color:'+bsText+';font-size:11px;position:relative;min-height:26px;cursor:grab'+(e.terminAbweichung?';border:1px solid #e8574b':'')+'" '
               +'onclick="wpMaCellClick('+maIdAttr(m.id)+',\''+ds+'\',\''+key+'\')">'
-              +bsInfoLink+label+zeitHtml+fzgHtml+terminHtml+(e.notiz?'<span style="opacity:.6;font-size:10px"> '+e.notiz+'</span>':'')+hotelIcon
+              +bsInfoLink+label+zeitHtml+fzgHtml+terminHtml+(e.notiz?'<span title="'+bsKwEsc(e.notiz)+'" aria-label="Notiz vorhanden" class="wp-cell-meta">≡</span>':'')+hotelIcon
               +(e.excelAbweichung?'<span title="Excel-Zelle ist leer – Einsatz prüfen" style="position:absolute;bottom:1px;right:3px;font-size:10px">⚠</span>':'')
               +'</div>';
           }).join('');
