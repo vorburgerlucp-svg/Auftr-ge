@@ -76,3 +76,33 @@ test('retrying a new site offline keeps one draft and its original identity', as
   assert.equal(ctx.state.baustellen[0].id,firstId);
   assert.equal(closed,0);
 });
+
+test('backup import merges supported records and leaves planning and employee data untouched', async () => {
+  const {ctx} = setup({
+    currentLoginUser: {entwickler: true},
+    hasReceivedFirebaseSync: true,
+    syncBase: {},
+    state: {baustellen: [{id: 1, name: 'Alt', history: ['angelegt']}, {id: 2, name: 'Erhalten'}], plan: {tag: {}}, mitarbeiter: [{id: 4}]},
+    confirm: () => true,
+    renderAll: () => {},
+    toast: () => {}
+  });
+  vm.runInContext(sourceBetween('const syncIstObj =', 'function syncKurz') +
+    sourceBetween('async function importData(e)', 'function clearAll()'), ctx);
+  let writes = 0;
+  ctx.save = async ({verify}) => {
+    assert.equal(verify, true);
+    writes++;
+    return {ok: true, verified: true};
+  };
+  const importieren = data => ctx.importData({target: {files: [{text: async () => JSON.stringify(data)}]}});
+  await importieren({baustellen: [{id: 1}, {id: 1}]});
+  assert.equal(writes, 0);
+  await importieren({baustellen: [{id: 1, name: 'Neu'}], plan: {}, mitarbeiter: [{id: 8, admin: true}]});
+  assert.equal(writes, 1);
+  assert.deepEqual(ctx.state.plan, {tag: {}});
+  assert.deepEqual(ctx.state.mitarbeiter, [{id: 4}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.state.baustellen)), [
+    {id: 1, name: 'Neu', history: ['angelegt']}, {id: 2, name: 'Erhalten'}
+  ]);
+});

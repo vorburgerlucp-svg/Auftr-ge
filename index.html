@@ -12741,45 +12741,52 @@ function exportData() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = 'lagertool-backup.json'; a.click();
 }
-function importData(e) {
+async function importData(e) {
   if (!lagertoolDarfSchreiben()) return lagertoolSchreibsperre('importData');
   if (!currentLoginUser?.entwickler) return toast('Zugriff verweigert', 'Nur für Entwickler', '🔒');
-  const file = e.target.files[0]; if (!file) return;
-  const r = new FileReader();
-  r.onload = ev => {
-    try {
-      state = JSON.parse(ev.target.result);
-      state._ts = Date.now();
-      markFirebaseSynced();
-      // Schlanke Daten nach localStorage (72KB statt 29MB), Docs nach IndexedDB
-      const slimJson = JSON.stringify(stripLargeData(state));
-      lagertoolKeinCache( slimJson);
-      saveDocsToIDB(state);
-      renderAll();
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const sitzung = bzSession;
+  if (!hasReceivedFirebaseSync || !syncBase) {
+    return toast('Import nicht möglich', 'Der Serverstand muss zuerst geladen werden.', '⚠️');
+  }
+  let daten;
+  try {
+    daten = JSON.parse(await file.text());
+    if (!syncIstObj(daten)) throw new Error('invalid_backup');
+  } catch (_) {
+    return toast('Import nicht möglich', 'Ungültige JSON-Datei.', '⚠️');
+  }
+  if (sitzung !== bzSession || !lagertoolDarfSchreiben()) return lagertoolSchreibsperre('importData');
+  if (pendingSavePromise) return toast('Import ausstehend', 'Ein Speichervorgang läuft. Bitte Datei danach erneut wählen.', '⚠️');
 
-      if (dbRef) {
-        toast('Import', 'Daten geladen – wird zu Firebase geschrieben…', '⏳');
-        suppressListener = true;
-        const slimJson = JSON.stringify(stripLargeData(state));
-        dbRef.set(slimJson)
-          .then(() => {
-            try { syncBase = syncKopie(JSON.parse(slimJson)); } catch (_) {}
-            toast('Import OK', 'Daten geladen und zu Firebase gespeichert', '✅');
-            showSyncIndicator('↑ Import Sync OK');
-          })
-          .catch(err => {
-            console.error('Import Firebase write error:', err);
-            toast('Teilweise OK', 'Lokal gespeichert, Firebase-Fehler: ' + err.message, '⚠️');
-          })
-          .finally(() => setTimeout(() => { suppressListener = false; }, 3000));
-      } else {
-        toast('Import OK', 'Lokal gespeichert (Firebase nicht verbunden)', '✅');
-      }
-    } catch(err) {
-      toast('Fehler', 'Ungültige Datei: ' + err.message, '⚠️');
+  const stammdaten = ['baustellen', 'artikel', 'fahrzeuge', 'werkzeug'];
+  const importiert = {};
+  for (const feld of stammdaten) {
+    if (!Object.hasOwn(daten, feld)) continue;
+    if (!syncIstIdListe(daten[feld])) {
+      return toast('Import nicht möglich', 'Ungültige oder doppelte Kennungen in ' + feld + '.', '⚠️');
     }
-  };
-  r.readAsText(file);
+    const eintraege = new Map((state[feld] || []).map(x => [String(x.id), x]));
+    for (const eintrag of daten[feld]) {
+      const id = String(eintrag.id);
+      eintraege.set(id, { ...eintraege.get(id), ...eintrag });
+    }
+    importiert[feld] = [...eintraege.values()];
+  }
+  if (!Object.keys(importiert).length) return toast('Import nicht möglich', 'Keine unterstützten Stammdaten gefunden.', '⚠️');
+  if (!confirm('Baustellen, Artikel, Fahrzeuge und Werkzeug aus der Datei hinzufügen oder aktualisieren? Planung und Mitarbeiter werden beim Import ausgelassen.')) return;
+  state = { ...state, ...importiert };
+  const result = await save({ verify: true });
+  if (sitzung !== bzSession) return result;
+  renderAll();
+  if (result?.ok && result.verified && !result.teilweise) {
+    toast('Import bestätigt', 'Der Server hat die Stammdaten bestätigt.', '✅');
+  } else {
+    toast('Import nicht vollständig bestätigt', 'Bitte den Entwurf und den Serverstand prüfen.', '⚠️');
+  }
+  return result;
 }
 function clearAll() { if (!currentLoginUser?.entwickler) return toast('Zugriff verweigert', 'Nur für Entwickler', '🔒'); state = { artikel: [], fahrzeuge: [], orders: [], werkzeug: [], mitarbeiter: [], baustellen: [], plan: {}, config: { email: '', absender: '' } }; save(); renderAll(); }
 
