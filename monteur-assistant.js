@@ -371,7 +371,7 @@
   }
   function showHome(){
     sectionMenu.hidden=false;errorBox.replaceChildren();
-    result.replaceChildren(el('p','Wähle oben einen Bereich. Du musst keine Befehle schreiben.'));
+    result.replaceChildren(el('p','Frag nach deinem Einsatz, einer Baustelle oder wähle eine Schnellaktion.'));
   }
   function showSection(section){
     sectionMenu.hidden=true;header(({baustellen:'Baustellen',fahrzeuge:'Fahrzeuge',
@@ -632,11 +632,12 @@
     if(panel)return;
     const style=el('style',`#monteur-assistant-launch{position:fixed;right:16px;bottom:85px;z-index:2000;padding:12px 18px;border-radius:24px;background:#155e4b;color:white;border:0;font-weight:700}#monteur-assistant{position:fixed;right:12px;bottom:85px;z-index:2100;width:min(660px,calc(100vw - 16px));max-height:92vh;overflow:auto;background:#fff;color:#152820;border:1px solid #cad7d0;border-radius:16px;box-shadow:0 12px 48px #0003;padding:18px;font:14px system-ui}#monteur-assistant[hidden],#monteur-assistant-launch[hidden]{display:none}#monteur-assistant button{padding:10px;margin:4px;border:1px solid #b4c8bc;border-radius:8px;background:#eef5ef;color:#183b2b;cursor:pointer}#monteur-assistant .assistant-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:8px 0 16px}#monteur-assistant .assistant-actions button{min-height:55px;padding:12px;font-weight:650}#monteur-assistant .assistant-back{background:#e0ebe4}#monteur-assistant button:disabled{opacity:.5;cursor:wait}#monteur-assistant textarea,#monteur-assistant input{display:block;width:100%;box-sizing:border-box;margin:6px 0 12px;padding:10px;border:1px solid #a4b9ae;border-radius:7px}#monteur-assistant label{display:block;margin-top:10px}#monteur-assistant article{border-top:1px solid #dce5df;margin-top:12px;padding-top:8px}#monteur-assistant p{white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0}#assistant-errors{color:#a22525}`);
     style.textContent += '#monteur-assistant.inline{position:static;width:100%;max-width:none;max-height:none;box-shadow:none;margin:0 0 14px;padding:14px;box-sizing:border-box}#monteur-assistant.inline>button:first-of-type{display:none}.assistant-notice{position:fixed;right:16px;top:16px;z-index:9999;background:#fff;color:#17372b;border:2px solid #337e61;box-shadow:0 12px 38px #0003;padding:16px;border-radius:12px;max-width:min(420px,calc(100vw - 32px));font:15px system-ui}.assistant-notice button{padding:9px;margin:4px;background:#e9f5ee;border:1px solid #a1c1ae;border-radius:8px;cursor:pointer}';
+    style.textContent += '#monteur-assistant{background:var(--surface,#181c22);color:var(--text,#edf0f4);border-color:var(--border,#303640)}#monteur-assistant button{background:var(--surface2,#252b33);color:var(--text,#edf0f4);border-color:var(--border,#414954);margin:2px}#monteur-assistant .assistant-actions{gap:5px;margin:6px 0}#monteur-assistant .assistant-actions button{min-height:36px;padding:7px;font-size:12px}#monteur-assistant .assistant-back{background:var(--surface2,#252b33)}#monteur-assistant textarea,#monteur-assistant input{background:#101317;color:var(--text,#edf0f4);border-color:var(--border,#414954)}#monteur-assistant textarea{min-height:58px;resize:vertical}#monteur-assistant article{border-color:var(--border,#414954)}#monteur-assistant .assistant-composer>p{font-size:11px;color:var(--muted,#a1a8b3)}#assistant-errors{color:#ff9b9b}';
     document.body.append(style);
     launcher=button('Assistent',()=>{if(!panel.hidden)stopVoice();panel.hidden=!panel.hidden;if(!panel.hidden)input.focus();});launcher.id='monteur-assistant-launch';launcher.hidden=true;
     panel=el('section');panel.id='monteur-assistant';panel.hidden=true;panel.setAttribute('aria-label','Monteur-Assistent');
     panel.append(el('h2','Dein Assistent'),button('Schliessen',()=>{stopVoice();panel.hidden=true;}));
-    panel.append(el('p','Was möchtest du wissen oder erledigen? Wähle einen Bereich. Die Antworten stammen aus dem LagerTool.'));
+    panel.append(el('p','Deine Einsätze, Baustellen und Arbeitsorganisation – direkt aus dem LagerTool.'));
     sectionMenu=el('div');sectionMenu.className='assistant-actions';
     for(const [id,title] of [['baustellen','🏗️ Baustellen'],['fahrzeuge','🚐 Fahrzeuge'],
       ['werkzeuge','🧰 Werkzeuge'],['dokumente','📁 Dokumente'],
@@ -645,7 +646,7 @@
     montageButton=button('Montageaufgebot suchen',()=>{global.MonteurMontage?.open(result);});montageButton.id='assistant-montage-launch';montageButton.hidden=true;
     panel.append(montageButton);
     panel.append(vacationButton);
-    panel.append(sectionMenu);
+    
     const shortcutDetails=el('details');const quickSummary=el('summary','Direkte Abfragen');shortcutDetails.append(quickSummary);
     const shortcuts=el('div');shortcuts.style.display='grid';shortcuts.style.gridTemplateColumns='repeat(2,minmax(0,1fr))';
     // Schnellfragen: nur Aufrufe, die der Server unterstützt (Baustellenassistent).
@@ -658,8 +659,8 @@
 
       ['Mein Einsatz heute',{tool:'my_assignments',args:{date:'heute'}}]
     ])shortcuts.append(button(label,()=>ask(command)));
-    shortcuts.append(button('Einsatz am Datum',choosePlanDate),button('Diese Woche',()=>readPlan(...planWeek())),button('Nächste Woche',()=>readPlan(...planWeek(1))));shortcutDetails.append(shortcuts);panel.append(shortcutDetails);
-    const advanced=el('details');advanced.append(el('summary','Weitere Suche (optional)'));const label=el('label','Deine Anfrage');input=el('textarea');input.id='assistant-message';input.maxLength=4000;input.placeholder='z. B. Adresse Mercedes Schlieren oder Wer ist die Projektleitung?';input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const message=input.value.trim();if(message)ask({message});}});label.append(input);advanced.append(label);
+    shortcuts.append(button('Einsatz am Datum',choosePlanDate),button('Diese Woche',()=>readPlan(...planWeek())),button('Nächste Woche',()=>readPlan(...planWeek(1))));shortcutDetails.append(shortcuts);
+    const advanced=el('div');advanced.className='assistant-composer';const label=el('label','Frag deinen Montageassistenten');input=el('textarea');input.id='assistant-message';input.maxLength=4000;input.placeholder='z. B. Adresse Mercedes Schlieren oder Wer ist die Projektleitung?';input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const message=input.value.trim();if(message)ask({message});}});label.append(input);advanced.append(label);
     addDictation(advanced,input,'assistant-voice-question','Frage diktieren');
     if(speechAvailable()){
       advanced.append(el('p','Datenschutz: Die Spracherkennung kann Audio an den Dienst des Browseranbieters übertragen. Sie startet nur mit deinem Klick. Prüfe den erkannten Text vor dem Senden.'));
@@ -668,7 +669,7 @@
     }
     voiceStatus=el('p');voiceStatus.id='assistant-voice-status';voiceStatus.setAttribute('role','status');voiceStatus.setAttribute('aria-live','polite');
     advanced.append(voiceStatus);
-    advanced.append(button('Senden',()=>{const message=input.value.trim();if(message)return ask({message});}));panel.append(advanced);
+    advanced.append(button('Senden',()=>{const message=input.value.trim();if(message)return ask({message});}));panel.append(advanced,sectionMenu,shortcutDetails);
     errorBox=el('div');errorBox.id='assistant-errors';errorBox.setAttribute('role','alert');result=el('div');result.id='assistant-result';result.setAttribute('aria-live','polite');panel.append(errorBox,result);
     const inline=document.getElementById('assistant-inline');
     if(inline){panel.classList.add('inline');inline.append(panel);}else{document.body.append(launcher,panel);}
