@@ -24,7 +24,7 @@ function setup(overrides = {}) {
     stripLargeData: x => x, safeStorage:storage, localStorage:storage, sessionStorage:storage,
     saveDocsToIDB:()=>{},
     dbRef:null, hasReceivedFirebaseSync:false, pendingSaveBeforeSync:false,
-    saveKette:Promise.resolve(), pendingSavePromise:null, suppressListener:false,
+    bzGeneration:0, bzSession:{}, saveKette:Promise.resolve(), pendingSavePromise:null, suppressListener:false,
     showSyncIndicator:()=>{}, setTimeout:fn=>fn(), console, ...overrides
   });
   // Der echte Pilot deaktiviert den persistenten Gesamtzustands-Cache. Diesen

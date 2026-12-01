@@ -2917,7 +2917,12 @@ function officeAnmeldungNachSync() {
   currentLoginUser = m;
   lagertoolSitzungMaId = String(m.id);
   officeAnmeldungLaeuft = false;
+  const offen = planWarteschlangeWiederherstellen();
   finishLogin();
+  if (offen.wiederhergestellt || offen.konflikte) {
+    toast('Offene Planänderungen',
+      offen.wiederhergestellt + ' Entwurf/Entwürfe ausstehend, ' + offen.konflikte + ' Konflikt(e) lokal gesichert.', '⚠️');
+  }
 }
 
 // Ablauf der Firebase-Sitzung (nach ca. einer Stunde): sauber zur Anmeldung zurueck.
@@ -3320,8 +3325,23 @@ let saveKette = Promise.resolve();
 // Ein Speichervorgang (läuft seriell hinter save()): frischer lokaler Schnappschuss → Transaktion mit Merge.
 async function syncMergeSpeichern(doVerify) {
   const lokal = stripLargeData(state); const lokalTs = lokal._ts; delete lokal._ts;
+  const planGeschuetzt = PILOT_PLAN_SCHUTZ;
+  const generation = bzGeneration;
+  const sitzung = bzSession;
+  const basis = syncKopie(syncBase);
+  const lokalPlan = lokal.plan || {};
+  const planBasis = basis?.plan;
+  const planAenderungen = planGeschuetzt
+    ? planDifferenz(planBasis, lokalPlan).sort((a, b) => Number(a.value !== null) - Number(b.value !== null))
+    : [];
+  if (planGeschuetzt) {
+    delete lokal.plan;
+    delete lokal.planAenderungen;
+    if (basis) { delete basis.plan; delete basis.planAenderungen; }
+  }
   let letzte = null;
   const updater = current => {
+    if (generation !== bzGeneration || sitzung !== bzSession) return undefined;
     if (current === null || current === undefined) {                  // Server leer (oder Cache leer → Firebase wiederholt bei Abweichung)
       const w = syncKopie(lokal); w._ts = Date.now();
       letzte = { leer: true, merged: syncKopie(lokal), konflikte: [], remoteGeaendert: false, ts: w._ts };
@@ -3329,15 +3349,15 @@ async function syncMergeSpeichern(doVerify) {
     }
     let remote;
     try { remote = typeof current === 'string' ? JSON.parse(current) : syncKopie(current); } catch (e) { letzte = { fehler: 'Serverstand nicht lesbar' }; return undefined; }
-    if (!syncBase) { letzte = { fehler: 'Kein Sync-Basisstand – bitte Seite neu laden (nichts geschrieben)' }; return undefined; }
-    const base = syncKopie(syncBase), remoteTs = Number(remote._ts) || 0; delete remote._ts; delete base._ts;
+    if (!basis) { letzte = { fehler: 'Kein Sync-Basisstand – bitte Seite neu laden (nichts geschrieben)' }; return undefined; }
+    const base = syncKopie(basis), remoteTs = Number(remote._ts) || 0; delete remote._ts; delete base._ts;
     const r = syncMergeStand(base, lokal, remote);
     const remoteGeaendert = syncKanon(remote, new WeakMap()) !== syncKanon(base, new WeakMap());
     letzte = { merged: r.merged, konflikte: r.konflikte, geaendert: r.geaendert, remoteGeaendert, ts: 0 };
     if (!r.geaendert) return undefined;                               // Server enthält bereits alles
     // Kopie: r.merged kann auf den lokalen Schnappschuss zeigen (nur lokal geändert) – der darf nicht verändert werden (Wiederholung der Transaktion)
     const audited=syncKopie(r.merged);
-    vacationPlanAudit(audited,remote.plan,typeof currentLoginUser!=='undefined'?currentLoginUser?.id:null,new Date().toISOString());
+    if (!planGeschuetzt) vacationPlanAudit(audited,remote.plan,typeof currentLoginUser!=='undefined'?currentLoginUser?.id:null,new Date().toISOString());
     letzte.merged=audited;
     const w = Object.assign({}, audited, { _ts: Math.max(Date.now(), remoteTs + 1) }); letzte.ts = w._ts;
     return JSON.stringify(w);
@@ -3346,31 +3366,114 @@ async function syncMergeSpeichern(doVerify) {
   try { tr = await dbRef.transaction(updater, undefined, false); }
   catch (e) { return { ok: false, error: e, grund: 'Transaktion nicht bestätigt: ' + (e && e.message || e) }; }
   if (!tr.committed && letzte && letzte.fehler) return { ok: false, error: new Error(letzte.fehler), grund: letzte.fehler };
+  if (generation !== bzGeneration || sitzung !== bzSession) return { ok: false, error: new Error('session_changed') };
   const geschrieben = tr.committed ? tr.snapshot.val() : null;
-  // Lokale Änderungen, die WÄHREND der Transaktion entstanden sind, dürfen nicht durch die Übernahme verloren gehen.
+  const mergedMitTs = tr.committed
+    ? (typeof geschrieben === 'string' ? JSON.parse(geschrieben) : syncKopie(geschrieben))
+    : Object.assign(syncKopie(letzte.merged), { _ts: state._ts });
+  const vergleich = syncKopie(lokal);
+  let planFehler = null;
+  let planOffen = false;
+  if (planGeschuetzt) {
+    const serverPlan = planungAktiv ? planungPlanKopie() : syncKopie(mergedMitTs.plan || {});
+    const abgelehnt = [];
+    if (!planBasis && planAenderungen.length) {
+      abgelehnt.push(...planAenderungen.map(c => ({ ...c, grund: 'keine_planbasis' })));
+    } else if (planAenderungen.length) {
+      planWarteschlangeSetzen(planAenderungen);
+      for (let i = 0; i < planAenderungen.length; i += 200) {
+        const ergebnis = await planDifferenzAnwenden(planAenderungen.slice(i, i + 200));
+        if (generation !== bzGeneration || sitzung !== bzSession) return { ok: false, error: new Error('session_changed') };
+        abgelehnt.push(...ergebnis.abgelehnt);
+        for (const [date, tag] of Object.entries(ergebnis.planTage)) {
+          if (Object.keys(tag).length) serverPlan[date] = tag;
+          else delete serverPlan[date];
+        }
+        if (!ergebnis.ok) {
+          planFehler = new Error(ergebnis.abgelehnt[0]?.grund || 'planung_nicht_bestaetigt');
+          abgelehnt.push(...planAenderungen.slice(i + 200));
+          planOffen = ergebnis.wiederholbar;
+          break;
+        }
+        const rest = planAenderungen.slice(i + 200);
+        if (rest.length) planWarteschlangeSetzen(rest);
+        else planWarteschlangeLeeren();
+      }
+    }
+    if (abgelehnt.length) {
+      const sichern = {};
+      for (const c of abgelehnt) {
+        (sichern[c.date] ||= {})[c.key] = c.value === null ? { _geloescht: true, vorher: c.expected } : c.value;
+      }
+      const gesichert = planAusstehendSichern(sichern, 'planung-abgelehnt');
+      planFehler ||= new Error(abgelehnt[0].grund);
+      try {
+        toast('Planung teilweise oder nicht gespeichert',
+          abgelehnt.length + ' Änderung(en) offen. Davon lokal gesichert: ' + gesichert + '.', '⚠️');
+      } catch (_) {}
+    }
+    if (planungAktiv) planungPlan = syncKopie(serverPlan);
+    mergedMitTs.plan = serverPlan;
+    vergleich.plan = lokalPlan;
+    if (mergedMitTs.planAenderungen !== undefined) vergleich.planAenderungen = mergedMitTs.planAenderungen;
+  }
+
+  // Änderungen während der Transaktion oder Worker-Anfrage bleiben lokale Entwürfe.
   const jetzt = stripLargeData(state); delete jetzt._ts;
-  const lokalUnveraendert = syncKanon(jetzt, new WeakMap()) === syncKanon(lokal, new WeakMap());
-  const mergedMitTs = tr.committed ? (typeof geschrieben === 'string' ? JSON.parse(geschrieben) : syncKopie(geschrieben)) : Object.assign(syncKopie(letzte.merged), { _ts: state._ts });
-  if (lokalUnveraendert) {
-    const mergedOhneTs = syncKopie(mergedMitTs); delete mergedOhneTs._ts;
-    if (syncKanon(mergedOhneTs, new WeakMap()) !== syncKanon(lokal, new WeakMap())) {   // Server-Änderungen (oder Konflikt-Entscheide) einarbeiten
-      syncStandUebernehmen(syncKopie(mergedMitTs));
-      try { renderAll(); } catch (e) { console.warn('renderAll nach Merge', e); }
+  const mergedOhneTs = syncKopie(mergedMitTs); delete mergedOhneTs._ts;
+  if (planGeschuetzt) {
+    jetzt.plan ||= {};
+    if (vergleich.planAenderungen === undefined) delete jetzt.planAenderungen;
+    else jetzt.planAenderungen = vergleich.planAenderungen;
+  }
+  const stand = planGeschuetzt ? syncMergeStand(vergleich, jetzt, mergedOhneTs).merged
+    : syncKanon(jetzt, new WeakMap()) === syncKanon(lokal, new WeakMap()) ? mergedOhneTs : null;
+  if (stand) {
+    if (planGeschuetzt) {
+      const planMerge = planungDreiWege(vergleich.plan, jetzt.plan, mergedOhneTs.plan);
+      stand.plan = planMerge.plan;
+      if (planMerge.konflikte.length) {
+        const sichern = {};
+        for (const c of planMerge.konflikte) {
+          (sichern[c.date] ||= {})[c.key] = c.lokal === null ? { _geloescht: true, vorher: c.server } : c.lokal;
+        }
+        const gesichert = planAusstehendSichern(sichern, 'parallel-konflikt');
+        planFehler ||= new Error('changed_on_server');
+        try { toast('Parallele Planänderung', gesichert + ' neuere lokale Änderung(en) gesichert.', '⚠️'); } catch (_) {}
+      }
+    }
+    if (syncKanon(stand, new WeakMap()) !== syncKanon(jetzt, new WeakMap())) {
+      syncStandUebernehmen(Object.assign(syncKopie(stand), { _ts: mergedMitTs._ts }));
+      try { renderAll(); if (typeof renderWochenplan === 'function') renderWochenplan(); }
+      catch (e) { console.warn('Darstellung nach Merge', e); }
     }
     syncBase = syncKopie(mergedMitTs);
+    if (planOffen) {
+      planWarteschlangeWiederherstellen();
+      try { if (typeof renderWochenplan === 'function') renderWochenplan(); } catch (_) {}
+    }
     if (mergedMitTs._ts) state._ts = mergedMitTs._ts;
-  }   // sonst: Basis bleibt unverändert – der nächste Merge trennt eigene neue Änderungen sauber von Server-Änderungen
+  }
   const konflikte = (letzte && letzte.konflikte) || [];
   if (konflikte.length) {
     console.warn('[Sync] Konflikte (Server-Wert blieb):', konflikte);
     try { toast('Parallele Änderung', konflikte.length + ' Änderung(en) NICHT übernommen, weil jemand anderes dieselbe Stelle geändert hat (Server-Stand bleibt): ' + konflikte.slice(0, 3).map(k => k.pfad.replace(/^\//, '')).join('; ') + (konflikte.length > 3 ? ' …' : ''), '⚠️'); } catch (_) {}
   }
-  if (!tr.committed) return { ok: true, verified: true, unveraendert: true, konflikte, teilweise: konflikte.length > 0 };
+  if (planFehler) return { ok: false, verified: false, error: planFehler, konflikte, teilweise: true };
+  if (!tr.committed) return { ok: true, verified: true, unveraendert: !planAenderungen.length, konflikte, teilweise: konflikte.length > 0 };
   let verified = false, nachgeaendert = false;
   if (doVerify) {
     try {
       const snap = await dbRef.once('value'), persisted = snap.val();
-      verified = persisted === geschrieben; nachgeaendert = !verified;
+      if (planGeschuetzt) {
+        const bestand = raw => {
+          const obj = typeof raw === 'string' ? JSON.parse(raw) : syncKopie(raw);
+          delete obj.plan; delete obj.planAenderungen; delete obj._ts;
+          return syncKanon(obj, new WeakMap());
+        };
+        verified = bestand(persisted) === bestand(geschrieben);
+      } else verified = persisted === geschrieben;
+      nachgeaendert = !verified;
     } catch (readErr) { return { ok: true, verified: false, verifyError: readErr, konflikte, teilweise: konflikte.length > 0 }; }
   }
   return { ok: true, verified, nachgeaendert, gemerged: !!(letzte && letzte.remoteGeaendert), konflikte, teilweise: konflikte.length > 0 };
@@ -3390,10 +3493,18 @@ function save(opts) {
   if (dbRef && hasReceivedFirebaseSync) {
     try {
       suppressListener = true;
-      const p = saveKette.then(() => syncMergeSpeichern(doVerify))
+      const generation = bzGeneration;
+      const sitzung = bzSession;
+      const p = saveKette.then(() => generation === bzGeneration && sitzung === bzSession && lagertoolDarfSchreiben()
+        ? syncMergeSpeichern(doVerify)
+        : lagertoolSchreibsperre('save'))
         .then(res => { if (res && res.ok) showSyncIndicator(res.gemerged ? '↑↓ Sync (mit Änderungen anderer gemerged)' : '↑ Sync'); return res; })
         .catch(e => { console.warn('Firebase write error', e); return { ok: false, error: e }; })
-        .finally(() => { setTimeout(() => { suppressListener = false; }, 2000); if (pendingSavePromise === p) pendingSavePromise = null; });
+        .finally(() => {
+          if (pendingSavePromise !== p) return;
+          pendingSavePromise = null;
+          suppressListener = false;
+        });
       saveKette = p.catch(() => {});
       pendingSavePromise = p;
       return p;
@@ -3578,11 +3689,15 @@ async function planDifferenzAnwenden(changes) {
   const requestId = 'req-' + Array.from(zufall, b => b.toString(16).padStart(2, '0')).join('');
   try {
     const res = await bzCall('POST', '/app/admin/planning/apply', { requestId, changes });
+    if (res?.ok === false || !Array.isArray(res?.results) || res.results.length !== changes.length) {
+      throw Object.assign(new Error('planung_nicht_bestaetigt'), { code: 'planung_nicht_bestaetigt' });
+    }
     const abgelehnt = [], angewendet = [];
     (res.results || []).forEach((r, i) => { const c = changes[i]; if (!c) return; (r.status === 'rejected' ? abgelehnt : angewendet).push({ ...c, grund: r.grund || null }); });
     return { ok: true, abgelehnt, angewendet, planTage: res.planTage || {} };
   } catch (e) {
-    return { ok: false, abgelehnt: changes.map(c => ({ ...c, grund: (e && e.code) || 'nicht_gesendet' })), angewendet: [], planTage: {} };
+    return { ok: false, wiederholbar: e?.status === 0 || e?.status >= 500 || e?.code === 'planung_nicht_bestaetigt',
+      abgelehnt: changes.map(c => ({ ...c, grund: (e && e.code) || 'nicht_gesendet' })), angewendet: [], planTage: {} };
   }
 }
 
@@ -3656,29 +3771,33 @@ const planungPlanKopie = () => syncKopie(planungPlan || {});
 const PLAN_WARTESCHLANGE_KEY = 'lagertool_planung_warteschlange';
 
 function planWarteschlangeSetzen(changes) {
-  try { localStorage.setItem(PLAN_WARTESCHLANGE_KEY, JSON.stringify({ benutzer: String(lagertoolSitzungMaId ?? ''), at: Date.now(), changes })); } catch (_) {}
+  if (!lagertoolSitzungMaId) return;
+  try { sessionStorage.setItem(PLAN_WARTESCHLANGE_KEY, JSON.stringify({ benutzer: String(lagertoolSitzungMaId ?? ''), at: Date.now(), changes })); } catch (_) {}
 }
 
 function planWarteschlangeLeeren() {
-  try { localStorage.removeItem(PLAN_WARTESCHLANGE_KEY); } catch (_) {}
+  try { sessionStorage.removeItem(PLAN_WARTESCHLANGE_KEY); } catch (_) {}
 }
 
 function planWarteschlangeWiederherstellen() {
   let v = null;
-  try { const roh = localStorage.getItem(PLAN_WARTESCHLANGE_KEY); v = roh ? JSON.parse(roh) : null; } catch (_) { v = null; }
-  if (!v || !Array.isArray(v.changes) || !lagertoolSitzungMaId || v.benutzer !== String(lagertoolSitzungMaId)) return { wiederhergestellt: 0, konflikte: 0 };
+  try { const roh = sessionStorage.getItem(PLAN_WARTESCHLANGE_KEY); v = roh ? JSON.parse(roh) : null; } catch (_) { v = null; }
+  if (!syncBase?.plan || !v || !Array.isArray(v.changes) || !lagertoolSitzungMaId || v.benutzer !== String(lagertoolSitzungMaId)) return { wiederhergestellt: 0, konflikte: 0 };
   const gleich = (x, y) => syncKanon(x === undefined ? null : x, new WeakMap()) === syncKanon(y === undefined ? null : y, new WeakMap());
   let wieder = 0, konflikte = 0;
   const sichern = {};
   for (const c of v.changes) {
-    const serverWert = (planungPlan || {})[c.date]?.[c.key];
+    const serverWert = (syncBase?.plan || {})[c.date]?.[c.key];
     // Bereits übernommen (Server entspricht dem Zielwert): nichts zu tun.
-    if (c.value !== null && gleich(serverWert, c.value)) continue;
+    if (gleich(serverWert, c.value)) continue;
     if (!gleich(serverWert, c.expected)) {
       konflikte++;
       (sichern[c.date] ||= {})[c.key] = c.value === null ? { _geloescht: true, vorher: c.expected } : c.value;
       continue;
     }
+    const lokalWert = state.plan?.[c.date]?.[c.key];
+    // Eine neuere Bearbeitung im selben Tab bleibt erhalten.
+    if (!gleich(lokalWert, serverWert) && !gleich(lokalWert, c.value)) continue;
     if (!state.plan) state.plan = {};
     if (c.value === null) {
       if (state.plan[c.date]) { delete state.plan[c.date][c.key]; if (!Object.keys(state.plan[c.date]).length) delete state.plan[c.date]; }
@@ -3700,7 +3819,7 @@ async function bzCall(method, path, body, {binary = false} = {}) {
   try {
     res = await fetch(BZ_WORKER + path, {
       method,
-      headers: Object.assign({ 'Content-Type': 'application/json' }, bzSession ? { Authorization: 'Bearer ' + bzSession.token } : {}),
+      headers: Object.assign({ 'Content-Type': 'application/json', 'x-lagertool-protokoll': '2' }, bzSession ? { Authorization: 'Bearer ' + bzSession.token } : {}),
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store',
       credentials: 'omit'
@@ -8455,14 +8574,15 @@ function saveZelle() {
       ...(hotelErhalt ? { hotel: hotelErhalt } : {})};
     try { excelVerknuepfungsTodosAktualisieren(); } catch(_) {}
     const ma=(state.mitarbeiter||[]).find(m=>m.id===wpCurrentMaId);
-    save(); toast('Gespeichert',(ma?.vorname||'')+' -> '+(bs?.name||''),'✅');
+    save().then(result => { if (result?.ok) toast('Gespeichert',(ma?.vorname||'')+' -> '+(bs?.name||''),'✅'); });
   } else if(wpSelStatus && wpCurrentMaId) {
     if(!state.plan[wpCurrentDatum]) state.plan[wpCurrentDatum]={};
     const metaS = planExcelMeta(wpCurrentDatum, wpCurrentMaId);
     state.plan[wpCurrentDatum]['status_ma'+wpCurrentMaId]={maId:wpCurrentMaId,status:wpSelStatus,
       farbeHex:statusHex(wpSelStatus),notiz:document.getElementById('zell-notiz').value.trim(), ...metaS};
     try { excelVerknuepfungsTodosAktualisieren(); } catch(_) {}
-    save(); toast('Status',wpSelStatus,'✅');
+    const status = wpSelStatus;
+    save().then(result => { if (result?.ok) toast('Status',status,'✅'); });
   }
   closeZellModal(); renderWochenplan();
 }
@@ -12198,7 +12318,9 @@ function startFirebaseListener(generation = bzGeneration) {
           // Firebase-Daten übernehmen
           console.log('[Firebase] Server-Modus: Übernehme Firebase-Daten (' + (remote.mitarbeiter?.length||0) + ' MA, ' + (remote.artikel?.length||0) + ' Art)');
           const lokalVorSync = state;
-          syncBase = syncKopie(remote);          // Basis für den 3-Wege-Merge beim nächsten Speichern (vor Migrationen!)
+          syncBase = syncKopie(remote);
+          if (!syncBase.plan && !planungAktiv) syncBase.plan = {};
+          // Basis für den 3-Wege-Merge beim nächsten Speichern (vor Migrationen!)
           state = remote;
           if (!Array.isArray(state.mitarbeiter)) state.mitarbeiter = [];
           if (!Array.isArray(state.fahrzeuge)) state.fahrzeuge = [];

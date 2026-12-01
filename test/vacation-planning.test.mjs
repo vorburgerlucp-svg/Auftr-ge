@@ -19,7 +19,7 @@ test('repeated Firebase updater never mutates captured local snapshot or duplica
  const remote={ferienAntraege:[{id:'f1'}],plan:{'2026-11-30':{x:{maId:'m1',bsId:'s'}}},_ts:1};
  const local=structuredClone(remote);local.plan['2026-11-30']={};const attempts=[];
  const copy=x=>JSON.parse(JSON.stringify(x));
- const ctx=vm.createContext({state:local,syncBase:copy(remote),currentLoginUser:{id:'o1'},stripLargeData:copy,syncKopie:copy,
+ const ctx=vm.createContext({PILOT_PLAN_SCHUTZ:false,bzGeneration:0,bzSession:{},state:local,syncBase:copy(remote),currentLoginUser:{id:'o1'},stripLargeData:copy,syncKopie:copy,
   syncKanon:x=>JSON.stringify(x),syncMergeStand:(_,l)=>({merged:l,konflikte:[],geaendert:true}),syncStandUebernehmen(){},renderAll(){},console,
   dbRef:{transaction:async updater=>{updater(JSON.stringify(remote));const last=updater(JSON.stringify(remote));attempts.push(JSON.parse(last));return {committed:true,snapshot:{val:()=>last}};}}
  });
