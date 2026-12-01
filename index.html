@@ -2569,20 +2569,7 @@ function istAdminUser(u) {
 }
 
 function initLoginScreen() {
-  // Bereits eingeloggt? (sessionStorage)
-  let savedLogin = null;
-  try { savedLogin = sessionStorage.getItem('lagertool_login'); } catch(e) {}
-  if (savedLogin) {
-    try {
-      const u = JSON.parse(savedLogin);
-      const m = state.mitarbeiter.find(x => x.id === u.id);
-      if (m && istAdminUser(m) && !m.abgemeldet) { currentLoginUser = m; lagertoolSitzungMaId = m.id; finishLogin(); return; }
-      // Zugriff nicht (mehr) erlaubt (kein Admin/Entwickler, z.B. Rolle nachträglich
-      // geändert) - alte Session verwerfen statt automatisch einzuloggen.
-      if (m) { try { sessionStorage.removeItem('lagertool_login'); } catch(e2) {} }
-    } catch(e) {}
-  }
-
+  try { sessionStorage.removeItem('lagertool_login'); } catch (_) {}
   document.getElementById('login-pin').addEventListener('keydown', e => {
     if (e.key === 'Enter') doLogin();
   });
@@ -2806,7 +2793,7 @@ function fzgMonteurPickerOpen() {
 }
 
 // Büro-Anmeldung: Name und PIN gehen an den Worker. Der Browser prueft nichts selbst.
-// Erst mit dem Firebase-Custom-Token wird Firebase angemeldet, danach werden die Daten geladen.
+// Der Worker liefert nur eine Büro-Sitzung und stellt den bereinigten Bestand bereit.
 const LT_WORKER_URL = String(window.MONTEUR_TEST_WORKER_URL || '').trim();
 let officeAnmeldungLaeuft = false;
 let officeWartetAufSync = null;
@@ -2845,7 +2832,7 @@ async function doLogin() {
       bzPinWechsel();
       return;
     }
-    if (!res.ok || !data || !data.firebaseToken || !data.officeSession) {
+    if (!res.ok || !data?.officeSession || !data.employeeId || data.role !== 'admin') {
       throw new Error(res.status === 0 ? 'netz' : 'abgelehnt');
     }
     r = data;
@@ -2859,12 +2846,24 @@ async function doLogin() {
     return;
   }
   // Buero-Sitzung (nur im Speicher) und Mitarbeiter-ID aus dem Server.
-  bzSession = { token: r.officeSession, name };
+  bzSession = { token: r.officeSession, name, role: r.role };
   lagertoolSitzungMaId = String(r.employeeId);
   officeWartetAufSync = String(r.employeeId);
   officeSyncGeneration = bzGeneration;
   document.getElementById('login-pin').value = '';
-  officeFirebaseAnmelden(r.firebaseToken);
+  try {
+    const { stand } = await bzCall('GET', '/app/office/bestand');
+    if (!stand || typeof stand !== 'object' || Array.isArray(stand)) throw new Error('invalid_bestand');
+    syncBase = syncKopie(stand);
+    syncBase.plan ||= {};
+    syncStandUebernehmen(stand);
+    markFirebaseSynced();
+    renderAll();
+  } catch (e) {
+    if (officeSyncGeneration === bzGeneration && bzSession?.token === r.officeSession) {
+      officeAnmeldungFehlgeschlagen('Büro-Bestand konnte nicht geladen werden. Bitte erneut anmelden.');
+    }
+  }
 }
 
 // Firebase ausschliesslich mit dem Custom-Token. Keine anonyme Anmeldung.
@@ -2909,12 +2908,12 @@ function officeAnmeldungNachSync() {
   const id = officeWartetAufSync;
   officeWartetAufSync = null;
   const m = (state.mitarbeiter || []).find(x => String(x.id) === String(id));
-  if (!m || !istAdminUser(m)) {
+  if (!m || m.abgemeldet || bzSession.role !== 'admin') {
     officeAnmeldungFehlgeschlagen('Kein Zugang: dieses Konto hat keine Büro-Berechtigung.');
     firebase.auth().signOut().catch(() => {});
     return;
   }
-  currentLoginUser = m;
+  currentLoginUser = { ...m, admin: true };
   lagertoolSitzungMaId = String(m.id);
   officeAnmeldungLaeuft = false;
   const offen = planWarteschlangeWiederherstellen();
@@ -3219,7 +3218,7 @@ async function doLogout() {
 let lagertoolSitzungMaId = null;
 function lagertoolDarfSchreiben() {
   const u = currentLoginUser;
-  if (!u || u.id == null || lagertoolSitzungMaId == null) return false;
+  if (!bzSession?.token || bzSession.role !== 'admin' || !u || u.id == null || lagertoolSitzungMaId == null) return false;
   if (String(lagertoolSitzungMaId) !== String(u.id)) return false;
   const m = (state.mitarbeiter || []).find(x => String(x.id) === String(u.id));
   if (!m || m.abgemeldet) return false;
@@ -3323,11 +3322,29 @@ function vacationPlanAudit(state,before,by,timestamp){
 // END VACATION PLAN AUDIT
 let saveKette = Promise.resolve();
 // Ein Speichervorgang (läuft seriell hinter save()): frischer lokaler Schnappschuss → Transaktion mit Merge.
+async function officeBestandTransaktion(updater) {
+  for (let versuch = 0; versuch < 3; versuch++) {
+    const { stand } = await bzCall('GET', '/app/office/bestand');
+    const vorschlag = updater(stand);
+    if (vorschlag === undefined) return { committed: false, snapshot: { val: () => stand } };
+    const neu = JSON.parse(vorschlag);
+    delete neu.plan;
+    delete neu.planAenderungen;
+    try {
+      const antwort = await bzCall('POST', '/app/office/bestand', { base: stand._ts || 0, neu });
+      return { committed: true, snapshot: { val: () => antwort.stand } };
+    } catch (e) {
+      if (e.code !== 'version_conflict' || versuch === 2) throw e;
+    }
+  }
+}
+
 async function syncMergeSpeichern(doVerify) {
   const lokal = stripLargeData(state); const lokalTs = lokal._ts; delete lokal._ts;
   const planGeschuetzt = PILOT_PLAN_SCHUTZ;
   const generation = bzGeneration;
   const sitzung = bzSession;
+  const ueberWorker = Boolean(sitzung?.token);
   const basis = syncKopie(syncBase);
   const lokalPlan = lokal.plan || {};
   const planBasis = basis?.plan;
@@ -3363,7 +3380,7 @@ async function syncMergeSpeichern(doVerify) {
     return JSON.stringify(w);
   };
   let tr;
-  try { tr = await dbRef.transaction(updater, undefined, false); }
+  try { tr = await (ueberWorker ? officeBestandTransaktion(updater) : dbRef.transaction(updater, undefined, false)); }
   catch (e) { return { ok: false, error: e, grund: 'Transaktion nicht bestätigt: ' + (e && e.message || e) }; }
   if (!tr.committed && letzte && letzte.fehler) return { ok: false, error: new Error(letzte.fehler), grund: letzte.fehler };
   if (generation !== bzGeneration || sitzung !== bzSession) return { ok: false, error: new Error('session_changed') };
@@ -3464,7 +3481,7 @@ async function syncMergeSpeichern(doVerify) {
   let verified = false, nachgeaendert = false;
   if (doVerify) {
     try {
-      const snap = await dbRef.once('value'), persisted = snap.val();
+      const persisted = ueberWorker ? (await bzCall('GET', '/app/office/bestand')).stand : (await dbRef.once('value')).val();
       if (planGeschuetzt) {
         const bestand = raw => {
           const obj = typeof raw === 'string' ? JSON.parse(raw) : syncKopie(raw);
@@ -3490,7 +3507,8 @@ function save(opts) {
   lagertoolKeinCache( slimJson);
   saveDocsToIDB(state);
   // Firebase: Merge-Transaktion (siehe oben), seriell – jeder Lauf nimmt den dann aktuellen lokalen Stand.
-  if (dbRef && hasReceivedFirebaseSync) {
+  const serverVerfuegbar = dbRef || bzSession?.token;
+  if (serverVerfuegbar && hasReceivedFirebaseSync) {
     try {
       suppressListener = true;
       const generation = bzGeneration;
@@ -3509,12 +3527,12 @@ function save(opts) {
       pendingSavePromise = p;
       return p;
     } catch(e) { suppressListener = false; return Promise.resolve({ok:false, error:e}); }
-  } else if (dbRef && !hasReceivedFirebaseSync) {
+  } else if (serverVerfuegbar && !hasReceivedFirebaseSync) {
     // Firebase noch nicht synchronisiert — Speicherung lokal vorgemerkt,
     // wird nachgeholt sobald der erste Sync durch ist (verhindert Datenverlust
     // wenn jemand sehr schnell nach App-Start speichert).
     pendingSaveBeforeSync = true;
-    return Promise.resolve({ok:false, error:new Error('Firebase noch nicht synchronisiert – Änderung nur lokal vorgemerkt')});
+    return Promise.resolve({ok:false, error:new Error('Bestand noch nicht synchronisiert – Änderung nur lokal vorgemerkt')});
   }
   // Ein lokaler Entwurf ist für andere Benutzer noch nicht sichtbar.
   // Aufrufer dürfen ihn deshalb nicht als zentral gespeichert bestätigen.
