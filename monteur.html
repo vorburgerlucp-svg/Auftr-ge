@@ -210,7 +210,7 @@
         <input type="hidden" id="login-name-id" value="">
       </div>
       <label>PIN</label>
-      <input type="password" id="login-pin" maxlength="4" inputmode="numeric" placeholder="••••">
+      <input type="password" id="login-pin" maxlength="12" inputmode="numeric" placeholder="••••">
       <div id="login-error" style="color:var(--red);font-size:12px;margin-bottom:10px;display:none"></div>
       <button class="btn btn-primary btn-block" onclick="doLogin()">Anmelden</button>
     </div>
@@ -694,8 +694,8 @@ async function doLogin() {
   const pin = document.getElementById('login-pin').value;
   errEl.style.display = 'none';
   if (!MONTEUR_TEST_HOST_OK) {errEl.textContent='Testserver nicht eingerichtet – Anmeldung gesperrt.';errEl.style.display='block';return;}
-  if (!name || !/^\d{4}$/.test(pin)) {
-    errEl.textContent = 'Bitte Name und 4-stelligen PIN eingeben';
+  if (!name || !/^(?:\d{4}|\d{8,12})$/.test(pin)) {
+    errEl.textContent = 'Bitte Name und PIN eingeben (4 oder 8 bis 12 Ziffern)';
     errEl.style.display = 'block';
     return;
   }
