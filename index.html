@@ -93,6 +93,20 @@
   .nav-btn:hover { color: var(--text); background: var(--surface2); }
   .nav-btn.active { color: var(--accent); background: rgba(232,184,75,.1); }
 
+  /* Compact office navigation; existing role checks remain authoritative. */
+  header .nav { align-items:center; gap:4px; }
+  .office-nav-group { position:relative; }
+  .office-nav-group summary { list-style:none; cursor:pointer; padding:7px 12px; font-size:13px; color:var(--text); border-radius:6px; white-space:nowrap; }
+  .office-nav-group summary::-webkit-details-marker { display:none; }
+  .office-nav-group summary::after { content:' ▾'; color:var(--muted); }
+  .office-nav-group[open] summary,.office-nav-group:has(.nav-btn.active) summary { background:var(--surface2); color:var(--accent); }
+  .office-nav-menu { position:absolute; right:0; top:100%; min-width:190px; background:var(--surface); border:1px solid var(--border); padding:6px; border-radius:8px; box-shadow:0 10px 24px #0005; z-index:101; }
+  .office-nav-menu .nav-btn { display:block; text-align:left; width:100%; color:var(--text); }
+  .office-nav-menu .nav-btn.active { color:var(--accent); }
+  .wp-more { position:relative; }
+  .wp-more summary { cursor:pointer; color:var(--text); font-size:13px; padding:6px 10px; }
+  .wp-more[open] .wp-more-actions { display:flex; flex-wrap:wrap; gap:6px; padding-top:6px; }
+  @media(max-width:850px){header{height:auto;min-height:56px;flex-wrap:wrap;padding:8px 12px}header .nav{width:100%}header .nav-btn,.office-nav-group summary{padding:6px 9px}}
   /* LAYOUT */
   .page { display: none; padding: 32px 24px; max-width: 960px; margin: 0 auto; }
   .page.active { display: block; }
@@ -493,28 +507,34 @@
 
 <header>
   <div class="logo">⬡ LagerTool</div>
-  <nav class="nav">
-    <button class="nav-btn active" onclick="showPage('lager')">Lager</button>
-    <button class="nav-btn" onclick="showPage('wochenplan')">Wochenplan</button>
-    <button class="nav-btn" onclick="showPage('mitarbeiter')">Mitarbeiter</button>
-    <button class="nav-btn" onclick="showPage('baustatus')">📊 Baustellen-Status</button>
-    <button class="nav-btn" onclick="showPage('fahrzeuge')">Fahrzeuge</button>
-    <button class="nav-btn" onclick="showPage('werkzeug')">Werkzeug</button>
-    <button class="nav-btn" onclick="showPage('bestellung')">Bestellung</button>
-    <button class="nav-btn" onclick="showPage('todo')">✅ To-Do</button>
-    <button class="nav-btn" onclick="officeSyncExport()" title="Daten für Monteur-App exportieren">📱 Sync</button>
-    <button class="nav-btn" onclick="showPage('einstellungen')">⚙️</button>
-    <button class="nav-btn" onclick="showPage('rapporte')">📋 Rapporte</button>
-    <button class="nav-btn" id="nav-anfragen" onclick="showPage('anfragen')">📬 Anfragen <span id="bz-anfragen-count"></span></button>
-    <button class="nav-btn" id="nav-meldungen" onclick="showPage('meldungen')" style="position:relative">
+  <nav class="nav" aria-label="Hauptnavigation">
+<button class="nav-btn active" onclick="showPage('wochenplan')">Wochenplan</button>
+<button class="nav-btn" onclick="showPage('baustatus')">📊 Baustellen-Status</button>
+<button class="nav-btn" onclick="showPage('todo')">✅ To-Do</button>
+<details class="office-nav-group"><summary>Ressourcen</summary><div class="office-nav-menu">
+<button class="nav-btn" onclick="showPage('mitarbeiter')">Mitarbeiter</button>
+<button class="nav-btn" onclick="showPage('fahrzeuge')">Fahrzeuge</button>
+<button class="nav-btn" onclick="showPage('werkzeug')">Werkzeug</button>
+<button class="nav-btn" onclick="showPage('lager')">Lager</button>
+<button class="nav-btn" onclick="showPage('bestellung')">Bestellung</button>
+</div></details>
+<details class="office-nav-group"><summary>Postfach</summary><div class="office-nav-menu">
+<button class="nav-btn" id="nav-anfragen" onclick="showPage('anfragen')">📬 Anfragen <span id="bz-anfragen-count"></span></button>
+<button class="nav-btn" id="nav-meldungen" onclick="showPage('meldungen')" style="position:relative">
       Meldungen<span id="meldungen-badge" style="display:none;position:absolute;top:2px;right:2px;background:var(--red);color:white;font-size:9px;font-weight:700;border-radius:8px;padding:1px 5px;min-width:16px;text-align:center">0</span>
     </button>
-    <button class="nav-btn" onclick="showPage('meinprofil')">Mein Profil</button>
-  </nav>
+<button class="nav-btn" onclick="showPage('rapporte')">📋 Rapporte</button>
+</div></details>
+<details class="office-nav-group"><summary>Mehr</summary><div class="office-nav-menu">
+<button class="nav-btn" onclick="showPage('meinprofil')">Mein Profil</button>
+<button class="nav-btn" onclick="showPage('einstellungen')">⚙️</button>
+<button class="nav-btn" onclick="officeSyncExport()" title="Daten für Monteur-App exportieren">📱 Sync</button>
+</div></details>
+</nav>
 </header>
 
 <!-- ============ LAGER ============ -->
-<div id="page-lager" class="page active">
+<div id="page-lager" class="page">
   <h2>Lagerverwaltung</h2>
   <p class="subtitle">Artikel anlegen, Bestand verwalten und Fahrzeuge konfigurieren</p>
 
@@ -576,7 +596,7 @@
 </div>
 
 <!-- ============ WOCHENPLAN ============ -->
-<div id="page-wochenplan" class="page">
+<div id="page-wochenplan" class="page active">
   <h2>Wochenplan</h2>
   <p class="subtitle">Baustellen planen, Mitarbeiter zuweisen, Excel-Export</p>
 
@@ -591,9 +611,11 @@
       <button class="btn btn-secondary btn-sm" onclick="showBsModal(null)">+ Baustelle anlegen</button>
       <button class="btn btn-secondary btn-sm" onclick="showBlockModal()">📅 Block einfügen</button>
       <button class="btn btn-secondary btn-sm" onclick="autoAssign()">🤖 Auto-Zuweisung</button>
+      <details class="wp-more"><summary>Weitere Aktionen</summary><div class="wp-more-actions">
       <button class="btn btn-secondary btn-sm" onclick="wpToggleSort()">🔀 Gruppieren</button>
       <button class="btn btn-secondary btn-sm" onclick="wpPrint()">🖨️ Drucken</button>
       <button class="btn btn-primary btn-sm" onclick="wpExcelExport()">⬇ Excel Export</button>
+</div></details>
       <button class="btn btn-secondary btn-sm" onclick="wpExcelPanelToggle()" title="Excel-Bezeichnungen mit Baustellen abgleichen">🔗 Excel-Abgleich</button>
       <button class="btn btn-secondary btn-sm" onclick="wpCheckToggle()" title="Doppelbelegungen, Abwesenheiten und fehlende Angaben der angezeigten Woche prüfen (nur lesend)">🔍 Planungsprüfung</button>
     </div>
@@ -2962,7 +2984,7 @@ function finishLogin() {
       if (!erlaubt.some(t => txt.includes(t))) btn.style.display = 'none';
     });
     showPage(istLeiter ? 'baustatus' : 'bestellung');
-  }
+  } else { showPage('wochenplan'); }
 
   // Bewertungs-Tab: nur für Leiter, Admin, Entwickler, Chef-Monteur – nicht für normale Monteure
   const istChefMonteur = (state.baustellen||[]).some(b => b.chefMonteurId === currentLoginUser?.id);
@@ -3719,6 +3741,7 @@ function showPage(id) {
   // Navigation. WICHTIG: echte Durchsetzung braucht zusätzlich serverseitige
   // Firebase Security Rules (rollenbasiert) - das kann dieser Client-Code
   // allein nicht garantieren, siehe Hinweis in den Rollout-Notizen.
+  if (id === 'einstellungen' && !currentLoginUser?.entwickler) { toast('Zugriff verweigert', 'Nur fuer Entwickler', '🔒'); return; }
   if ((id === 'lager' || id === 'fahrzeuge') && !(currentLoginUser?.admin || currentLoginUser?.entwickler)) {
     toast('Zugriff verweigert', 'Nur für Admin/Entwickler', '🔒');
     return;
@@ -3726,13 +3749,10 @@ function showPage(id) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('page-' + id).classList.add('active');
-  if (typeof event !== 'undefined' && event && event.target) {
-    event.target.classList.add('active');
-  } else {
-    const btn = [...document.querySelectorAll('.nav-btn')].find(b => (b.getAttribute('onclick')||'').includes("'" + id + "'"));
-    if (btn) btn.classList.add('active');
-  }
-  if (id === 'bestellung') { renderBestellungDropdowns(); updateOffenCount(); }
+  const btn = [...document.querySelectorAll('header .nav-btn')].find(b => (b.getAttribute('onclick')||'').includes("'" + id + "'"));
+  if (btn) btn.classList.add('active');
+  document.querySelectorAll('.office-nav-group').forEach(g => { g.open = false; });
+    if (id === 'bestellung') { renderBestellungDropdowns(); updateOffenCount(); }
   if (id === 'fahrzeuge') renderFahrzeugePage();
   if (id === 'werkzeug') { renderWerkzeugDropdowns(); renderWerkzeugPage(); }
   if (id === 'mitarbeiter') renderMitarbeiterPage();
