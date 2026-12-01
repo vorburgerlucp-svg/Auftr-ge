@@ -277,16 +277,19 @@
       return [date,date];
     }
     const message=String(body.message||'').trim().toLowerCase();
-    if(!/^(?:was habe ich|wo arbeite ich|wo bin ich|mein einsatz|meine einsätze|zeig(?:e)? mir mein(?:en|e) eins[aä]tz)/.test(message))return null;
-    if(/nächste[nr]?\s+woche/.test(message))return planWeek(1);
+    // Personal planning questions, not a search for a customer or site.
+    const personal=/^(?:was habe ich|wo arbeite ich|wo bin ich|mein einsatz|meine einsätze|zeig(?:e)? mir mein(?:en|e) eins[aä]tz|welche(?:n)? (?:auftr[aä]ge?|baustellen?|eins[aä]tze?|montagen?|termine?) (?:habe|hab|bekomme) ich|meine (?:auftr[aä]ge|baustellen|montagen|termine)|(?:was|wo) (?:muss|soll) ich (?:arbeiten|montieren|hin)|wann bin ich eingeteilt)/i.test(message);
+    if(!personal)return null;
+    if(/(?:n[aä]chste[nr]?|naechste[nr]?|kommende[nr]?)\s+woche/.test(message))return planWeek(1);
     if(/diese[rn]?\s+woche/.test(message))return planWeek();
+    if(/letzte[nr]?\s+woche/.test(message))return planWeek(-1);
     const weekdays=['montag','dienstag','mittwoch','donnerstag','freitag','samstag','sonntag'];
     const index=weekdays.findIndex(day=>new RegExp('\\b'+day+'\\b').test(message));
     if(index>=0){
       const today=new Date(planDate()+'T12:00:00Z');
       const current=(today.getUTCDay()+6)%7;
       let delta=(index-current+7)%7;
-      if(/nächsten/.test(message)&&delta===0)delta=7;
+      if(/(?:nächsten|naechsten|kommenden)/.test(message))delta=7-current+index;
       const date=planDate(delta);return [date,date];
     }
     const date=planDate(/übermorgen/.test(message)?2:/morgen/.test(message)?1:0);

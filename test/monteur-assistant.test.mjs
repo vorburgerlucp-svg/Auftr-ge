@@ -105,3 +105,19 @@ test('logout discards pending direct plan answer',async()=>{
   await pending;
   assert.ok(!x.body.all().some(e=>e.textContent.includes('PRIVATE STALE')));
 });
+test('actual user question about next week orders reads the weekly plan rather than site search',async()=>{
+ const x=setup([]);let seen;
+ x.ctx.MonteurApi.get=async(path,q)=>{seen={path,q};return {ok:true,eintraege:[{datum:q.from,siteId:'a',siteName:'Teast AG Oberwil',startzeit:'08:00'}]};};
+ await x.ctx.MonteurAssistant.ask({message:'welche aufträge habe ich nächste woche'});
+ assert.equal(seen.path,'/app/monteur/plan');
+ assert.equal(new Date(seen.q.from+'T12:00:00Z').getUTCDay(),1);
+ assert.equal((new Date(seen.q.to)-new Date(seen.q.from))/86400000,6);
+ assert.ok(x.body.all().some(e=>e.textContent.includes('Teast AG Oberwil')));
+ assert.equal(x.calls.length,0);
+});
+test('customer and place search is not mistaken for personal planning',async()=>{
+ const x=setup([{ok:true,kind:'info',reply:'Oberwil'}]);
+ await x.ctx.MonteurAssistant.ask({message:'Oberwil'});
+ assert.equal(x.calls.length,1);
+ assert.equal(x.calls[0].data.message,'Oberwil');
+});
