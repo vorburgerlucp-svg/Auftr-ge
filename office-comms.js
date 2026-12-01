@@ -1,7 +1,7 @@
 // LagerTool Pilot: private office inbox, no unauthenticated data and no unsafe HTML insertion.
 (function(){
 'use strict';
-const kinds={vacation_request:'Ferienantrag · Prio 1',vehicle_service:'Fahrzeug-Service',vehicle_repair:'Fahrzeug-Reparatur',
+const kinds={vacation_request:'Ferienantrag · Prio 2',vehicle_service:'Fahrzeug-Service',vehicle_repair:'Fahrzeug-Reparatur',
   tool_repair:'Werkzeug-Reparatur',material_request:'Materialanfrage',
   site_issue:'Baustellenproblem',general:'Nachricht',document_upload:'Dokument zur Prüfung'};
 const statusValues=['neu','in_bearbeitung','terminiert','bereit','erledigt','abgelehnt'];
@@ -31,10 +31,10 @@ function render(){
     root.append(node('h3','Büro-Anmeldung'));
     root.append(node('p','Nur berechtigte Büromitarbeitende können Monteur-Anfragen lesen und beantworten.'));
     const name=field(root,'Name'),pin=field(root,'PIN');
-    name.autocomplete='username';pin.type='password';pin.maxLength=4;pin.inputMode='numeric';
+    name.autocomplete='username';pin.type='password';pin.maxLength=12;pin.inputMode='numeric';
     if(loginError)root.append(node('p',loginError));
     root.append(btn('Anmelden',async()=>{
-      if(!name.value.trim()||!/^\d{4}$/.test(pin.value)){loginError='Bitte Namen und vierstellige PIN eingeben.';render();return;}
+      if(!name.value.trim()||!/^(?:\d{4}|\d{8,12})$/.test(pin.value)){loginError='Bitte Namen und PIN eingeben (4 oder 8 bis 12 Ziffern).';render();return;}
       try{
         const version=viewVersion;
         const auth=await bzCall('POST','/app/office/anmelden',{name:name.value.trim(),pin:pin.value});

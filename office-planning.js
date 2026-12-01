@@ -8,7 +8,7 @@ const button=(text,fn)=>{const b=el('button',text);b.type='button';b.className='
 const logged=()=>typeof bzSession!=='undefined'&&Boolean(bzSession);
 function live(version,session){return version===epoch&&logged()&&bzSession===session;}
 function reset(){epoch++;data=null;selection={};returnTo=null;if(panel){panel.replaceChildren();panel.hidden=true;}if(launcher)launcher.hidden=true;}
-function mount(){if(panel)return;panel=el('section');panel.id='office-planning-panel';panel.className='card';panel.hidden=true;(document.querySelector('main')||document.body).append(panel);
+function mount(){if(panel)return;panel=el('section');panel.id='office-planning-panel';panel.className='card';panel.hidden=true;(document.getElementById('page-anfragen')||document.querySelector('main')||document.body).append(panel);
  launcher=button('Wochenplan öffnen',()=>open({}));launcher.id='office-planning-launch';launcher.hidden=true;(document.querySelector('header nav')||document.body).append(launcher);}
 function field(parent,label,type='text',value=''){const l=el('label',label),input=el('input');input.type=type;input.value=value;l.append(input);parent.append(l);return input;}
 function select(parent,label,items,value){const l=el('label',label),input=el('select');for(const i of items){const o=el('option',i.name);o.value=String(i.id);input.append(o);}input.value=String(value);l.append(input);parent.append(l);return input;}
@@ -19,6 +19,7 @@ async function open(options={}){
  mount();if(!logged())return;epoch++;selection={...options};returnTo=options.onReturn||null;
  const [from,to]=dates(options.from);selection.from=options.from||from;selection.to=options.to||to;
  panel.hidden=false;panel.replaceChildren(el('h2','Wochenplanung'),el('p','Planung wird geladen …'));
+ if(options.onReturn)panel.scrollIntoView?.({block:'start'});
  const version=epoch,session=bzSession;
  try{const result=await bzCall('GET','/app/admin/planning?from='+encodeURIComponent(selection.from)+'&to='+encodeURIComponent(selection.to));if(!live(version,session))return;data=result;render();}
  catch(e){if(live(version,session))showError(e);}
