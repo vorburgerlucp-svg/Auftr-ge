@@ -14137,43 +14137,28 @@ function printBaustatus(bauId) {
 
 <button id="btn-force-save" onclick="forceSave()"
   style="position:fixed;bottom:20px;right:24px;z-index:9998;background:var(--green,#4be88a);color:#0f1117;border:none;border-radius:12px;padding:10px 18px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4);display:flex;align-items:center;gap:6px"
-  title="Änderungen jetzt zu Firebase speichern">
+  title="Änderungen jetzt auf dem Server speichern">
   💾 Speichern
 </button>
 <script>
-function forceSave() {
+async function forceSave() {
   if (!lagertoolDarfSchreiben()) return lagertoolSchreibsperre('forceSave');
   if (!currentLoginUser?.entwickler) return toast('Zugriff verweigert', 'Nur für Entwickler', '🔒');
-  // Ausdrücklicher Override: schreibt den lokalen Stand UNBEDINGT (kein Merge) und überschreibt parallele Änderungen anderer.
-  if (!confirm('Erzwingt das Schreiben des lokalen Stands nach Firebase und überschreibt parallele Änderungen anderer Nutzer (z.B. Tobias, MCP, Reparatur).\n\nNormalerweise genügt das automatische Speichern. Trotzdem erzwingen?')) return;
-  state._ts = Date.now();
-  const slimState = stripLargeData(state);
-  const slimJson = JSON.stringify(slimState);
-  lagertoolKeinCache( slimJson);
-  saveDocsToIDB(state);
-  if (dbRef) {
-    const btn = document.getElementById('btn-force-save');
-    btn.textContent = '⏳ Speichern…';
-    btn.style.opacity = '0.6';
-    suppressListener = true;
-    const slimJson = JSON.stringify(stripLargeData(state));
-    dbRef.set(slimJson)
-      .then(() => {
-        try { syncBase = syncKopie(JSON.parse(slimJson)); } catch (_) {}
-        btn.innerHTML = '✅ Gespeichert!';
-        btn.style.background = 'var(--green,#4be88a)';
-        showSyncIndicator('↑ Sync OK');
-        setTimeout(() => { btn.innerHTML = '💾 Speichern'; btn.style.opacity = '1'; }, 2000);
-      })
-      .catch(e => {
-        console.error('Firebase write error', e);
-        btn.innerHTML = '❌ Fehler!';
-        btn.style.background = 'var(--red,#e8574b)';
-        setTimeout(() => { btn.innerHTML = '💾 Speichern'; btn.style.opacity = '1'; btn.style.background = 'var(--green,#4be88a)'; }, 3000);
-      })
-      .finally(() => setTimeout(() => { suppressListener = false; }, 2000));
-  } else {
-    toast('Offline', 'Nur lokal gespeichert (Firebase nicht verbunden)', '⚠️');
+  const btn = document.getElementById('btn-force-save');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = '⏳ Speichern…';
+  try {
+    const result = await save({ verify: true });
+    if (result?.ok && result.verified && !result.teilweise) {
+      toast('Gespeichert', 'Der Server hat die Änderungen bestätigt.', '✅');
+    } else {
+      toast('Speicherung nicht vollständig bestätigt', result?.grund || 'Bitte Änderungen und Serverstand prüfen.', '⚠️');
+    }
+    return result;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '💾 Speichern';
   }
 }
 </script>
