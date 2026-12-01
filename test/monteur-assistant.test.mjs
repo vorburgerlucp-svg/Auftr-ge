@@ -53,7 +53,7 @@ test('document names are text and opening uses an authenticated document id',asy
 test('logout reset removes report previews and stale replies cannot restore them',async()=>{
   let resolve;const x=setup([]);assert.ok(x.ctx.MonteurAssistant);
   x.ctx.MonteurApi.post=()=>new Promise(r=>resolve=r);
-  const pending=x.ctx.MonteurAssistant.ask({message:'Wo bin ich morgen?'});x.ctx.MonteurAssistant.reset();resolve({ok:true,kind:'help',reply:'STALE'});await pending;
+  const pending=x.ctx.MonteurAssistant.ask({tool:'report_draft',args:{siteId:'a'}});x.ctx.MonteurAssistant.reset();resolve({ok:true,kind:'help',reply:'STALE'});await pending;
   assert.ok(!x.body.all().some(e=>e.textContent==='STALE'));
 });
 
@@ -72,4 +72,36 @@ test('logout before vacation save finishes cannot resurrect private vacation dat
  let resolve;x.ctx.MonteurApi.post=()=>new Promise(r=>resolve=r);
  const pending=x.body.all().find(e=>e.textContent==='Ferienantrag verbindlich absenden').click();x.ctx.MonteurAssistant.reset();resolve({ok:true,request:{status:'BEANTRAGT'}});await pending;
  assert.ok(!x.body.all().some(e=>e.textContent==='Ferienantrag eingereicht'));
+});
+
+test('selected day reads the real plan route, not the assistant text parser',async()=>{
+  const x=setup([]);let seen;
+  x.ctx.MonteurApi.get=async(path,query)=>{
+    seen={path,query};
+    return {ok:true,eintraege:[{datum:'2026-12-07',siteId:'test-site',siteName:'TEST – LagerTool',startzeit:'08:00',endzeit:'09:00'}]};
+  };
+  await x.ctx.MonteurAssistant.ask({tool:'my_assignments',args:{date:'2026-12-07'}});
+  assert.equal(seen.path,'/app/monteur/plan');
+  assert.equal(seen.query.from,'2026-12-07');assert.equal(seen.query.to,'2026-12-07');
+  assert.ok(x.body.all().some(e=>e.textContent.includes('TEST – LagerTool')));
+  assert.ok(x.body.all().some(e=>e.textContent.includes('08:00 – 09:00')));
+  assert.equal(x.calls.length,0);
+});
+test('Monday question resolves to Monday and uses plan route',async()=>{
+  const x=setup([]);let seen;
+  x.ctx.MonteurApi.get=async(path,q)=>{seen={path,q};return {ok:true,eintraege:[]};};
+  await x.ctx.MonteurAssistant.ask({message:'was habe ich nächsten montag?'});
+  assert.equal(seen.path,'/app/monteur/plan');
+  assert.equal(new Date(seen.q.from+'T12:00:00Z').getUTCDay(),1);
+  assert.equal(seen.q.from,seen.q.to);
+  assert.ok(x.body.all().some(e=>e.textContent==='Keine Einsätze eingetragen.'));
+});
+test('logout discards pending direct plan answer',async()=>{
+  const x=setup([]);let resolve;
+  x.ctx.MonteurApi.get=()=>new Promise(r=>resolve=r);
+  const pending=x.ctx.MonteurAssistant.ask({tool:'my_assignments',args:{date:'2026-12-07'}});
+  x.ctx.MonteurAssistant.reset();
+  resolve({ok:true,eintraege:[{datum:'2026-12-07',siteName:'PRIVATE STALE'}]});
+  await pending;
+  assert.ok(!x.body.all().some(e=>e.textContent.includes('PRIVATE STALE')));
 });

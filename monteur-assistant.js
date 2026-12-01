@@ -260,7 +260,68 @@
       if(generation===epoch&&global.MonteurApi.hasSession()){vacationAvailable=data.vacationEnabled===true;vacationButton.hidden=!vacationAvailable;if(montageButton)montageButton.hidden=data.montageEnabled!==true;}
     }catch{if(generation===epoch)vacationButton.hidden=true;}
   }
+  function planDate(offset=0){
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Zurich'}).format(new Date());
+    const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+offset);
+    return d.toISOString().slice(0,10);
+  }
+  function planWeek(offset=0){
+    const d=new Date(planDate()+'T12:00:00Z');
+    const monday=offset*7-(d.getUTCDay()+6)%7;
+    return [planDate(monday),planDate(monday+6)];
+  }
+  function planCommand(body){
+    if(body.tool==='my_assignments'){
+      const d=body.args?.date||'heute';
+      const date=d==='heute'?planDate():d==='morgen'?planDate(1):d==='übermorgen'?planDate(2):d;
+      return [date,date];
+    }
+    const message=String(body.message||'').trim().toLowerCase();
+    if(!/^(?:was habe ich|wo arbeite ich|wo bin ich|mein einsatz|meine einsätze|zeig(?:e)? mir mein(?:en|e) eins[aä]tz)/.test(message))return null;
+    if(/nächste[nr]?\s+woche/.test(message))return planWeek(1);
+    if(/diese[rn]?\s+woche/.test(message))return planWeek();
+    const weekdays=['montag','dienstag','mittwoch','donnerstag','freitag','samstag','sonntag'];
+    const index=weekdays.findIndex(day=>new RegExp('\\b'+day+'\\b').test(message));
+    if(index>=0){
+      const today=new Date(planDate()+'T12:00:00Z');
+      const current=(today.getUTCDay()+6)%7;
+      let delta=(index-current+7)%7;
+      if(/nächsten/.test(message)&&delta===0)delta=7;
+      const date=planDate(delta);return [date,date];
+    }
+    const date=planDate(/übermorgen/.test(message)?2:/morgen/.test(message)?1:0);
+    return [date,date];
+  }
+  async function readPlan(from,to){
+    if(busy||!global.MonteurApi.hasSession())return;
+    const generation=epoch;setBusy(true);errorBox.replaceChildren();
+    try{
+      const data=await global.MonteurApi.get('/app/monteur/plan',{from,to});
+      if(generation!==epoch)return;
+      if(data?.ok!==true||!Array.isArray(data.eintraege))throw Error('Wochenplan konnte nicht bestätigt werden.');
+      header('Meine Einsätze · '+from+(from===to?'':' bis '+to));
+      if(!data.eintraege.length)result.append(el('p','Keine Einsätze eingetragen.'));
+      for(const entry of data.eintraege){
+        const card=el('article');
+        card.append(el('h3',entry.datum+' · '+(entry.status||entry.siteName||'Baustelleninformationen nicht verfügbar')));
+        line(card,'Zeit',[entry.startzeit,entry.endzeit].filter(Boolean).join(' – '));
+        line(card,'Adresse',entry.adresse);
+        if(entry.fahrzeugName)line(card,'Fahrzeug',entry.fahrzeugName);
+        if(entry.provisorisch)line(card,'Planung','Provisorisch');
+        if(entry.siteId)card.append(button('Baustelleninformationen',()=>ask({tool:'site_info',args:{siteId:entry.siteId}})));
+        result.append(card);
+      }
+    }catch(e){if(generation===epoch)failure(e);}
+    finally{if(generation===epoch)setBusy(false);}
+  }
+  function choosePlanDate(){
+    sectionMenu.hidden=true;header('Für welchen Tag möchtest du deinen Einsatz sehen?');
+    const field=formField(result,'Datum');field.type='date';field.value=planDate();
+    result.append(button('Einsatz anzeigen',()=>{if(!field.value){failure(new Error('Bitte Datum wählen.'));return;}return readPlan(field.value,field.value);}));
+  }
   async function ask(body){
+    const range=planCommand(body);
+    if(range)return readPlan(...range);
     if(busy)return;
     global.MonteurMontage?.reset();
     stopVoice();
@@ -279,7 +340,7 @@
   const SECTIONS={
     baustellen:[['Mein Einsatz heute',()=>ask({tool:'my_assignments',args:{date:'heute'}})],
       ['Mein Einsatz morgen',()=>ask({tool:'my_assignments',args:{date:'morgen'}})],
-      ['Baustelle suchen',()=>siteSearch()],['Baustellenadresse',()=>ask({tool:'site_info',args:{focus:'address'}})],
+      ['Einsatz am Datum',()=>choosePlanDate()],['Diese Woche',()=>readPlan(...planWeek())],['Nächste Woche',()=>readPlan(...planWeek(1))],['Baustelle suchen',()=>siteSearch()],['Baustellenadresse',()=>ask({tool:'site_info',args:{focus:'address'}})],
       ['Tagesrapport',()=>ask({tool:'report_draft',args:{}})],
       ['Mangel / Problem melden',()=>requestForm('site_issue')]],
     fahrzeuge:[['Service anfragen',()=>requestForm('vehicle_service')],
@@ -597,7 +658,7 @@
 
       ['Mein Einsatz heute',{tool:'my_assignments',args:{date:'heute'}}]
     ])shortcuts.append(button(label,()=>ask(command)));
-    shortcutDetails.append(shortcuts);panel.append(shortcutDetails);
+    shortcuts.append(button('Einsatz am Datum',choosePlanDate),button('Diese Woche',()=>readPlan(...planWeek())),button('Nächste Woche',()=>readPlan(...planWeek(1))));shortcutDetails.append(shortcuts);panel.append(shortcutDetails);
     const advanced=el('details');advanced.append(el('summary','Weitere Suche (optional)'));const label=el('label','Deine Anfrage');input=el('textarea');input.id='assistant-message';input.maxLength=4000;input.placeholder='z. B. Adresse Mercedes Schlieren oder Wer ist die Projektleitung?';input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const message=input.value.trim();if(message)ask({message});}});label.append(input);advanced.append(label);
     addDictation(advanced,input,'assistant-voice-question','Frage diktieren');
     if(speechAvailable()){
