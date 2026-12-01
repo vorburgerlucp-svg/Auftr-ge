@@ -33,8 +33,85 @@ function render(){
  if(!rows.length)panel.append(el('p','Keine Einsätze im gewählten Zeitraum.'));
  for(const row of rows){const card=el('article'),entry=row.entry||{},employee=(data.employees||[]).find(e=>e.id===String(entry.maId)),site=(data.sites||[]).find(s=>s.id===String(entry.bsId));
   card.append(el('h3',row.date+' · '+(employee?.name||entry.maId)),el('p',site?.name||entry.status||'Eintrag'),el('p',entry.notiz||''),button('Einsatz bearbeiten',()=>edit(row)));panel.append(card);}
+ panel.append(disposition());
  const journal=el('details');journal.append(el('summary','Änderungsprotokoll'));
  for(const item of data.history||[])journal.append(el('p',item.at+' · '+item.by+' · '+(item.action||item.source)));panel.append(journal);
+}
+function disposition(){
+ const section=el('section');section.id='office-dispo-vorschlaege';
+ const liste=el('div');liste.id='office-dispo-liste';liste.setAttribute('aria-live','polite');
+ const version=epoch,session=bzSession;
+ const {from,to}=selection;
+ const basis='/app/admin/planning/';
+ async function laden(){
+  liste.textContent='Vorschläge werden geladen …';
+  try {
+   const stand=await bzCall('GET',basis+'vorschlaege?'+new URLSearchParams({from,to}));
+   if(!live(version,session))return;
+   liste.replaceChildren(el('p','Abgelehnt (ausgeblendet): '+(stand.ablehnungen||[]).length));
+   const gewaehlt=new Set();
+   for(const v of stand.vorschlaege||[]){
+    const karte=el('article');karte.className='vorschlag';
+    const site=(data.sites||[]).find(s=>s.id===v.bsId);
+    karte.append(el('h3',v.datum+' · '+(site?.name||v.bsId)),el('p',v.name+' · Vorschlag – nicht bestätigt'));
+    const label=el('label','Zur Übernahme auswählen'),wahl=el('input');wahl.type='checkbox';
+    wahl.onchange=()=>{if(wahl.checked)gewaehlt.add(v);else gewaehlt.delete(v);};
+    label.append(wahl);karte.append(label);
+    const grund=field(karte,'Begründung','text');grund.placeholder='Begründung für Ablehnung (Pflicht)';grund.maxLength=500;
+    const auswahl={bsId:v.bsId,maId:v.maId,datum:v.datum};
+    const ablehnen=button('Vorschlag ablehnen',async()=>{
+     if(grund.value.trim().length<3){grund.focus();return;}
+     ablehnen.disabled=true;
+     try {
+      await bzCall('POST',basis+'vorschlaege/ablehnen',{from,to,requestId:requestId(),...auswahl,grund:grund.value.trim()});
+      if(live(version,session))await laden();
+     } catch(e){if(live(version,session)){showError(e);ablehnen.disabled=false;}}
+    });
+    karte.append(ablehnen);liste.append(karte);
+   }
+   for(const problem of stand.datenprobleme||[])liste.append(el('p',problem.name+' · '+problem.text));
+   const vorschau=el('div');
+   liste.append(button('Ausgewählte Vorschläge übernehmen …',()=>{
+    const auswahl=[...gewaehlt].map(({bsId,maId,datum})=>({bsId,maId,datum}));
+    vorschau.replaceChildren(el('p',auswahl.length ? auswahl.length+' ausgewählte Einsätze prüfen.' : 'Bitte mindestens einen Vorschlag auswählen.'));
+    if(!auswahl.length)return;
+    for(const v of gewaehlt)vorschau.append(el('p',v.datum+' · '+v.name+' · '+((data.sites||[]).find(s=>s.id===v.bsId)?.name||v.bsId)));
+    const id=requestId();
+    const commit=button('Verbindlich übernehmen',async()=>{
+     commit.disabled=true;
+     try {
+      const result=await bzCall('POST',basis+'vorschlaege/uebernahme',{from,to,fingerprint:stand.fingerprint,auswahl,requestId:id});
+      if(!live(version,session))return;
+      const angewendet=(result.results||[]).filter(r=>r.status==='applied').length;
+      const erwartet=epoch+1;
+      await open({...selection,onReturn:returnTo});
+      if(live(erwartet,session))panel.append(el('p','Übernommen: '+angewendet+' · Nicht übernommen: '+(auswahl.length-angewendet)));
+     } catch(e){if(live(version,session)){showError(e);commit.disabled=false;}}
+    });
+    vorschau.append(button('Abbrechen',()=>vorschau.replaceChildren()),commit);
+   }),vorschau);
+  } catch(e){if(live(version,session)){liste.textContent='Vorschläge konnten nicht geladen werden.';showError(e);}}
+ }
+ section.append(el('h3','Dispositionsvorschläge'),button('Vorschläge berechnen',laden),liste);
+ const label=el('label','Excel-Zeilen: Datum, Auftragsnummer und Monteur-ID, getrennt durch Strichpunkte.');
+ const text=el('textarea');text.id='office-excel-zeilen';label.append(text);
+ const vergleich=el('div');vergleich.id='office-excel-ergebnis';vergleich.setAttribute('aria-live','polite');
+ const pruefen=button('Excel-Abgleich prüfen',async()=>{
+  const zeilen=text.value.split(/\r?\n/).filter(z=>z.trim()).map(z=>z.split(';').map(w=>w.trim()));
+  if(!zeilen.length||zeilen.length>2000||zeilen.some(z=>z.length!==3||z.some(w=>!w))){
+   vergleich.textContent='Bitte 1 bis 2000 vollständige Zeilen einfügen.';return;
+  }
+  pruefen.disabled=true;
+  try {
+   const r=await bzCall('POST',basis+'excel-abgleich',{from,to,zeilen:zeilen.map(([datum,auftragsnummer,monteurId])=>({datum,auftragsnummer,monteurId}))});
+   if(!live(version,session))return;
+   vergleich.replaceChildren(...(r.zeilen||[]).map(z=>el('p',
+    (z.status==='planungskollision'?'Planungskollision':z.status)+(z.grund?' · '+z.grund:''))));
+  } catch(e){if(live(version,session)){vergleich.textContent='Excel-Abgleich fehlgeschlagen.';showError(e);}}
+  finally {pruefen.disabled=false;}
+ });
+ section.append(el('h3','Excel-Abgleich'),label,pruefen,vergleich);
+ return section;
 }
 function edit(row){
  const entry=row.entry||{};panel.replaceChildren(el('h2','Einsatz bearbeiten'),el('p',row.date+' · Mitarbeiter '+entry.maId),button('Zurück zur Planung',render));
