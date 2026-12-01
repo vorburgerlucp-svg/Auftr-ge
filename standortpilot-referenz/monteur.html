@@ -1,0 +1,2192 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>LagerTool – Monteur</title>
+<script src="pilot-config.js"></script>
+<script src="pilot-testbuild.js"></script>
+<script src="pilot-pin.js"></script>
+<script src="monteur-api.js"></script>
+<style>
+  :root {
+    --bg: #0d0f12; --surface: #16191e; --surface2: #1d2127; --border: #2a2e36;
+    --text: #e8e8ea; --muted: #8a8f98; --accent: #e8b84b; --accent2: #4b9fe8;
+    --green: #4be88a; --red: #e8574b; --teal: #4be8d4; --mono: 'SF Mono', Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans);
+    padding-bottom: 70px; min-height: 100vh;
+  }
+  input, select, textarea, button { font-family: var(--sans); font-size: 16px; }
+  .hidden { display: none !important; }
+
+  /* HEADER */
+  header {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 10px 16px; display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo { font-family: var(--mono); font-size: 12px; color: var(--accent); letter-spacing: 1px; }
+  .logo .sub { color: var(--muted); font-size: 11px; margin-left: 8px; }
+  .sync-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 6px; transition: background .3s; }
+  .sync-dot.ok { background: var(--green); }
+  .sync-dot.err { background: var(--red); }
+
+  /* PAGES */
+  .page { display: none; padding: 16px; max-width: 700px; margin: 0 auto; }
+  .page.active { display: block; }
+  h1 { font-size: 20px; font-weight: 700; margin: 0 0 4px; }
+  .subtitle { color: var(--muted); font-size: 12px; margin: 0 0 16px; }
+
+  /* CARDS */
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px; margin-bottom: 10px;
+  }
+  .empty { text-align: center; padding: 32px 16px; color: var(--muted); font-size: 13px; }
+
+  /* BUTTONS */
+  .btn {
+    border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+    border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer;
+    min-height: 42px; transition: all .15s;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: var(--accent); color: #1a1a1a; border-color: var(--accent); }
+  .btn-green { background: var(--green); color: #0a1a10; border-color: var(--green); }
+  .btn-danger { background: rgba(232,87,75,.12); color: var(--red); border-color: var(--red); }
+  .btn-sm { padding: 6px 10px; font-size: 12px; min-height: 32px; }
+  .btn-block { width: 100%; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); margin-bottom: 12px;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent2); }
+
+  /* LOGIN */
+  #login-screen {
+    position: fixed; inset: 0; background: var(--bg); z-index: 1000;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .login-box { width: 100%; max-width: 340px; }
+  .login-box h1 { text-align: center; font-size: 24px; margin-bottom: 4px; }
+  .login-box .subtitle { text-align: center; margin-bottom: 24px; }
+  #login-pin { letter-spacing: 10px; text-align: center; font-size: 24px; }
+  .sp-wrap { position: relative; }
+  .sp-dropdown {
+    display: none; position: absolute; top: 100%; left: 0; right: 0;
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+    max-height: 220px; overflow-y: auto; z-index: 50; margin-top: 4px;
+  }
+  .sp-dropdown.open { display: block; }
+  .sp-item { padding: 10px 12px; cursor: pointer; font-size: 14px; border-bottom: 1px solid var(--border); }
+  .sp-item:last-child { border-bottom: none; }
+  .sp-item:active { background: var(--accent); color: #1a1a1a; }
+
+  /* BOTTOM NAV */
+  .bottom-nav {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 200;
+    background: var(--surface); border-top: 1px solid var(--border);
+    display: flex; padding: 4px 0 calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+  .nav-item {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; padding: 6px 2px; background: none; border: none; color: var(--muted);
+    cursor: pointer; position: relative; min-height: 54px;
+  }
+  .nav-item.active { color: var(--accent); }
+  .nav-item .ico { font-size: 21px; line-height: 1; }
+  .nav-item .lbl { font-size: 10px; font-weight: 700; }
+  .nav-item .badge {
+    position: absolute; top: 2px; right: calc(50% - 24px);
+    background: var(--red); color: #fff; font-size: 9px; font-weight: 700;
+    border-radius: 8px; padding: 1px 5px; min-width: 15px; text-align: center;
+  }
+
+  /* PILLS */
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .pill {
+    padding: 7px 14px; border-radius: 20px; border: 1px solid var(--border);
+    background: var(--surface2); color: var(--muted); font-size: 13px; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+  }
+  .pill.active { background: rgba(75,159,232,.15); border-color: var(--accent2); color: var(--accent2); }
+
+  /* ARTIKEL GRID (Bestellung) */
+  .art-card {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface2); margin-bottom: 8px;
+  }
+  .art-card.in-cart { border-color: var(--green); background: rgba(75,232,138,.06); }
+  .art-name { font-weight: 600; font-size: 13px; }
+  .art-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .art-lager { font-size: 12px; font-weight: 700; text-align: right; white-space: nowrap; }
+  .qty-ctrl { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .qty-btn {
+    width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font-size: 16px; font-weight: 700; cursor: pointer;
+  }
+  .qty-val { min-width: 24px; text-align: center; font-weight: 700; }
+
+  /* CART BAR */
+  #cart-bar {
+    position: fixed; bottom: 62px; left: 0; right: 0; z-index: 150;
+    background: var(--accent); color: #1a1a1a; padding: 12px 16px;
+    display: none; align-items: center; justify-content: space-between;
+    font-weight: 700; cursor: pointer;
+  }
+  #cart-bar.show { display: flex; }
+
+  /* BAUSTELLE / WOCHENPLAN */
+  .bs-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .bs-name { font-weight: 700; font-size: 15px; }
+  .bs-meta { font-size: 11px; color: var(--muted); }
+  .progress-bar { height: 6px; background: var(--surface2); border-radius: 3px; overflow: hidden; margin: 8px 0; }
+  .progress-fill { height: 100%; background: var(--accent2); }
+  .task-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .task-row:last-child { border-bottom: none; }
+  .wp-day { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .wp-day:last-child { border-bottom: none; }
+  .wp-day-label { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+  .wp-day-content { font-size: 14px; font-weight: 600; margin-top: 4px; }
+  .wp-day.today { background: rgba(232,184,75,.06); margin: 0 -14px; padding: 10px 14px; border-radius: 8px; }
+
+  /* TOAST */
+  #toast {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%) translateY(-100px);
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 16px; z-index: 2000; transition: transform .3s; max-width: 90vw;
+    box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+  #toast .t-title { font-weight: 700; font-size: 13px; }
+  #toast .t-msg { font-size: 12px; color: var(--muted); }
+
+  .stars { color: var(--accent); font-size: 13px; }
+
+  /* WERKZEUG */
+  .badge { display:inline-block; font-size:10px; font-weight:700; padding:3px 9px; border-radius:10px; white-space:nowrap; }
+  .badge-green { background:rgba(75,232,138,.14); color:var(--green); }
+  .badge-yellow { background:rgba(232,184,75,.14); color:var(--accent); }
+  .badge-red { background:rgba(232,87,75,.14); color:var(--red); }
+  .badge-blue { background:rgba(75,159,232,.14); color:var(--accent2); }
+  .badge-teal { background:rgba(75,232,212,.14); color:var(--teal); }
+  .wz-item { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 0; border-bottom:1px solid var(--border); }
+  .wz-item:last-child { border-bottom:none; }
+  .wz-name { font-weight:700; font-size:13px; }
+  .wz-meta { font-size:11px; color:var(--muted); margin-top:2px; }
+  .wz-actions { display:flex; gap:6px; width:100%; margin-top:6px; }
+  .wz-actions .btn { flex:1; }
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 500;
+    align-items: flex-end; justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal-box {
+    background: var(--surface); border-radius: 16px 16px 0 0; padding: 20px;
+    width: 100%; max-width: 500px; max-height: 85vh; overflow-y: auto;
+  }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-screen">
+  <div class="login-box">
+    <h1>⬡ LagerTool</h1>
+    <p class="subtitle">Monteur-Ansicht</p>
+    <div id="login-form-fields">
+      <div class="sp-wrap">
+        <label>Name</label>
+        <input type="text" id="login-name" placeholder="Name eingeben…" autocomplete="off"
+          >
+        <input type="hidden" id="login-name-id" value="">
+      </div>
+      <label>PIN</label>
+      <input type="password" id="login-pin" maxlength="4" inputmode="numeric" placeholder="••••">
+      <div id="login-error" style="color:var(--red);font-size:12px;margin-bottom:10px;display:none"></div>
+      <button class="btn btn-primary btn-block" onclick="doLogin()">Anmelden</button>
+    </div>
+  </div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">⬡ LagerTool <span class="sub" id="header-name"></span></div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <span><span class="sync-dot" id="sync-dot"></span><span id="sync-label" style="font-size:11px;color:var(--muted)">–</span></span>
+    <button class="btn btn-sm" onclick="doLogout()">Logout</button>
+  </div>
+</header>
+
+<!-- PAGE: BESTELLUNG -->
+<div id="page-bestellung" class="page">
+  <h1>🛒 Bestellung</h1>
+  <p class="subtitle">Artikel anfordern – Lager wird automatisch geprüft</p>
+
+  <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">
+    <button class="btn btn-sm" id="best-tab-bestellen-btn" onclick="switchBestTab('bestellen')">Bestellen</button>
+    <button class="btn btn-sm" id="best-tab-offen-btn" onclick="switchBestTab('offen')">Offen <span id="best-offen-badge"></span></button>
+    <button class="btn btn-sm" id="best-tab-geliefert-btn" onclick="switchBestTab('geliefert')">Geliefert</button>
+    <button class="btn btn-sm" id="best-tab-retouren-btn" onclick="switchBestTab('retouren')">↩️ Retouren</button>
+    <button class="btn btn-sm" id="best-tab-jahresbericht-btn" onclick="switchBestTab('jahresbericht')">💰 Kontrolle</button>
+  </div>
+
+  <div id="best-tab-bestellen">
+    <input type="text" id="best-search" placeholder="🔍 Artikel suchen…" oninput="renderArtikelGrid()">
+    <div class="pills" id="best-kat-pills"></div>
+    <div id="best-artikel-grid"></div>
+  </div>
+
+  <div id="best-tab-offen" class="hidden"></div>
+  <div id="best-tab-geliefert" class="hidden"></div>
+  <div id="best-tab-retouren" class="hidden"></div>
+  <div id="best-tab-jahresbericht" class="hidden"></div>
+</div>
+
+<!-- CART BAR -->
+<div id="cart-bar" onclick="showCartModal()">
+  <span id="cart-bar-text">0 Artikel im Warenkorb</span>
+  <span>Bestellen →</span>
+</div>
+
+<!-- CART MODAL -->
+<div class="modal-overlay" id="cart-modal">
+  <div class="modal-box">
+    <h1 style="font-size:17px">🛒 Warenkorb</h1>
+    <div id="cart-list" style="margin-bottom:14px"></div>
+    <label>Bemerkung (optional)</label>
+    <textarea id="best-bemerkung" rows="2" placeholder="z.B. dringend für morgen"></textarea>
+    <div style="display:flex;gap:8px">
+      <button class="btn" style="flex:1" onclick="closeCartModal()">Abbrechen</button>
+      <button class="btn btn-primary" style="flex:2" onclick="submitBestellung()">✅ Bestellung senden</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- PAGE: BAUSTELLEN-STATUS -->
+<div id="page-baustatus" class="page">
+  <h1>📊 Baustellen-Status</h1>
+  <p class="subtitle">Deine Baustellen, Stunden erfassen</p>
+  <div id="baustatus-content"></div>
+</div>
+
+<!-- PAGE: WOCHENPLAN -->
+<div id="page-wochenplan" class="page">
+  <h1>📅 Wochenplan</h1>
+  <p class="subtitle" id="wp-subtitle"></p>
+  <div style="display:flex;gap:8px;margin-bottom:14px">
+    <button class="btn btn-sm" onclick="wpNavi(-7)">← Vorwoche</button>
+    <button class="btn btn-sm" onclick="wpHeute()" style="flex:1">Heute</button>
+    <button class="btn btn-sm" onclick="wpNavi(7)">Nächste →</button>
+  </div>
+  <div class="card" id="wp-content"></div>
+</div>
+
+<!-- PAGE: MELDUNGEN -->
+<div id="page-meldungen" class="page">
+  <h1>🔔 Meldungen</h1>
+  <p class="subtitle">Rapporte und Baustellenmeldungen</p>
+  <div id="meldungen-liste"></div>
+</div>
+
+<!-- PAGE: WERKZEUG -->
+<div id="page-werkzeug" class="page">
+  <h1>🔨 Werkzeug</h1>
+  <p class="subtitle" id="wz-subtitle">Alle Werkzeuge – ausgeben, zurückgeben, Reparatur melden</p>
+
+  <div class="card" style="font-size:12px;color:var(--muted)">
+    Neue Werkzeuge werden im Büro angelegt. Hier siehst du jedes Werkzeug mit Standort und Verantwortlichem.
+  </div>
+
+  <div id="wz-list"></div>
+</div>
+
+<!-- PAGE: MEIN PROFIL -->
+<div id="page-profil" class="page">
+  <h1>👤 Mein Profil</h1>
+  <p class="subtitle">Bewertungen, Bestellungen, Stunden</p>
+  <div id="profil-content"></div>
+</div>
+
+<!-- WERKZEUG AKTION MODAL -->
+<div class="modal-overlay" id="wz-modal">
+  <div class="modal-box">
+    <h1 style="font-size:17px" id="wz-modal-title">Werkzeug Aktion</h1>
+    <div id="wz-modal-content"></div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="btn" style="flex:1" onclick="closeWzModal()">Abbrechen</button>
+      <button class="btn btn-primary" style="flex:2" id="wz-modal-confirm">Bestätigen</button>
+    </div>
+  </div>
+</div>
+
+<!-- REMINDER BANNER: Offene Verrechnung -->
+<div id="verrechnung-reminder" style="display:none;position:fixed;top:52px;left:0;right:0;z-index:90;background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;padding:12px 16px;cursor:pointer" onclick="showPage('bestellung');switchBestTab('jahresbericht')">
+  <div style="display:flex;align-items:center;gap:10px;max-width:700px;margin:0 auto">
+    <span style="font-size:24px">📋</span>
+    <div style="flex:1">
+      <div style="font-weight:700;font-size:14px">Material nicht verrechnet!</div>
+      <div id="verrechnung-reminder-text" style="font-size:12px;opacity:.9"></div>
+    </div>
+    <span style="font-size:18px;opacity:.7">→</span>
+  </div>
+</div>
+
+<!-- BOTTOM NAV -->
+<nav class="bottom-nav">
+  <button class="nav-item" data-page="bestellung" onclick="showPage('bestellung')">
+    <span class="ico">🛒</span><span class="lbl">Bestellung</span>
+  </button>
+  <button class="nav-item" data-page="baustatus" onclick="showPage('baustatus')">
+    <span class="ico">📊</span><span class="lbl">Baustellen</span>
+  </button>
+  <button class="nav-item" data-page="wochenplan" onclick="showPage('wochenplan')">
+    <span class="ico">📅</span><span class="lbl">Plan</span>
+  </button>
+  <button class="nav-item" data-page="meldungen" onclick="showPage('meldungen')">
+    <span class="ico">🔔</span><span class="lbl">Meldungen</span>
+    <span class="badge hidden" id="nav-meldungen-badge">0</span>
+  </button>
+  <button class="nav-item" data-page="werkzeug" onclick="showPage('werkzeug')">
+    <span class="ico">🔨</span><span class="lbl">Werkzeug</span>
+  </button>
+  <button class="nav-item" data-page="profil" onclick="showPage('profil')">
+    <span class="ico">👤</span><span class="lbl">Profil</span>
+  </button>
+</nav>
+
+<!-- TOAST -->
+<div id="toast">
+  <div class="t-title" id="toast-title"></div>
+  <div class="t-msg" id="toast-msg"></div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════
+// LagerTool – Monteur-App. Alle Daten kommen vom Worker (/app/monteur/*).
+// ════════════════════════════════════════════════════════
+
+let state = { mitarbeiter:[], fahrzeuge:[], artikel:[], orders:[], baustellen:[], plan:{}, monteurMeldungen:[], kategorien:[], werkzeug:[] };
+let currentLoginUser = null;
+let cart = []; // [{artikelId, menge}]
+let bestSelKat = '';
+let bestTab = 'bestellen';
+let wpBaseMonday = getMonday(new Date());
+let spActiveInput = null;
+
+
+// ── UTILITY ──
+function fmtDate(d) {
+  const yyyy = d.getFullYear(), mm = String(d.getMonth()+1).padStart(2,'0'), dd = String(d.getDate()).padStart(2,'0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+function getMonday(d) {
+  d = new Date(d);
+  const day = d.getDay() || 7;
+  if (day !== 1) d.setDate(d.getDate() - day + 1);
+  d.setHours(0,0,0,0);
+  return d;
+}
+function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate()+n); return r; }
+function toast(title, msg, icon) {
+  const el = document.getElementById('toast');
+  document.getElementById('toast-title').textContent = (icon||'') + ' ' + title;
+  document.getElementById('toast-msg').textContent = msg || '';
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 3000);
+}
+function istLeiterUser(u) {
+  u = u || currentLoginUser;
+  if (!u) return false;
+  return (u.rolle||'').toLowerCase() === 'leiter' || (u.funktion||'').toLowerCase() === 'leiter';
+}
+function getMaFahrzeug(m) {
+  if (!m) return null;
+  if (m.fahrzeugManuell !== undefined) {
+    if (m.fahrzeugManuell === null) return null;
+    return state.fahrzeuge.find(f => f.id === m.fahrzeugManuell) || null;
+  }
+  if (m.fahrzeugHint && m.fahrzeugHint !== 'Kein' && m.fahrzeugHint !== 'Keins' && m.fahrzeugHint !== '') {
+    const byHint = state.fahrzeuge.find(f => f.name === m.fahrzeugHint);
+    if (byHint) return byHint;
+  }
+  const byId = state.fahrzeuge.find(f => f.monteurId === m.id);
+  if (byId) return byId;
+  const fullName = (m.vorname + ' ' + (m.nachname||'')).trim().toLowerCase();
+  return state.fahrzeuge.find(f => !f.monteurId && f.monteur && f.monteur.trim().toLowerCase() === fullName) || null;
+}
+function sortArtikelName(a, b) {
+  function extractNum(str) {
+    const m = (str||'').match(/[Øø](\d+(?:[.,]\d+)?)/);
+    if (m) return parseFloat(m[1].replace(',','.'));
+    const m2 = (str||'').match(/(\d+(?:[.,]\d+)?)/);
+    return m2 ? parseFloat(m2[1].replace(',','.')) : 0;
+  }
+  const nA = extractNum(a), nB = extractNum(b);
+  if (nA !== nB) return nA - nB;
+  return (a||'').localeCompare(b||'', undefined, {numeric:true, sensitivity:'base'});
+}
+function sortArtikelListe(list) {
+  const kats = state.kategorien || [];
+  return list.slice().sort((a,b) => {
+    const oA = kats.findIndex(k => k.name === a.kat);
+    const oB = kats.findIndex(k => k.name === b.kat);
+    const diff = (oA===-1?999:oA) - (oB===-1?999:oB);
+    if (diff !== 0) return diff;
+    return sortArtikelName(a.name, b.name);
+  });
+}
+
+// ── LOAD / SAVE ──
+function load() {
+  // Kein lokaler Gesamtzustand mehr. Alte Browser-Kopien (inkl. frueherer PIN-Daten) werden entfernt.
+  try { localStorage.removeItem('lagertool'); } catch (e) {}
+  try { Object.keys(localStorage).filter(k => k.startsWith('monteur_webauthn_')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  try { sessionStorage.removeItem('monteur_login'); } catch (e) {}
+  state = emptyState();
+}
+
+function emptyState() {
+  return { mitarbeiter: [], fahrzeuge: [], artikel: [], orders: [], baustellen: [], plan: {}, monteurMeldungen: [], kategorien: [], werkzeug: [], meineRetouren: [], meineArbeit: [], meineRapporte: [], meineMeldungen: [], config: {} };
+}
+
+function stripLargeData(s) {
+  const copy = JSON.parse(JSON.stringify(s));
+  (copy.fahrzeuge||[]).forEach(f => { f.docs = (f.docs||[]).map(d => ({name:d.name, type:d.type, _localOnly:true})); });
+  (copy.mitarbeiter||[]).forEach(m => { if (m.foto) m.foto = '_localOnly'; m.docs = (m.docs||[]).map(d => ({name:d.name, type:d.type, _localOnly:true})); });
+  (copy.baustellen||[]).forEach(b => { b.docs = (b.docs||[]).map(d => ({name:d.name, type:d.type, _localOnly:true})); });
+  return copy;
+}
+
+// Einmalige Migration: Test-Baustelle mit 4 Mann anlegen, Chef-Monteur = Luc Vorburger
+function migrationTestBaustelle() {
+  if (state._testBaustelleAngelegt) return;
+  if (!Array.isArray(state.baustellen)) state.baustellen = [];
+
+  const luc = (state.mitarbeiter||[]).find(m =>
+    (m.vorname||'').trim().toLowerCase() === 'luc' && (m.nachname||'').trim().toLowerCase() === 'vorburger'
+  );
+  if (!luc) return; // Mitarbeiterliste evtl. noch nicht geladen — beim nächsten Sync erneut versuchen
+
+  // 3 weitere Monteure (ohne Luc) für das Team auswählen
+  const andere = (state.mitarbeiter||[]).filter(m => m.id !== luc.id && (m.vorname||m.nachname)).slice(0, 3);
+  const teamIds = andere.map(m => m.id);
+
+  const heute = new Date();
+  const von = fmtDate(heute);
+  const bis = fmtDate(addDays(heute, 4));
+
+  const testBs = {
+    id: 999000111,
+    name: 'Testbaustelle Monteur-App',
+    kunde: 'Demo Kunde AG',
+    adresse: 'Musterstrasse 1, 4001 Basel',
+    von, bis,
+    startzeit: '07:00',
+    montageArt: 'Türenmontage',
+    montageDetail: '4-Mann Team Demo',
+    chefMonteurId: luc.id,
+    farbeHex: '#4b9fe8',
+    tasks: [
+      { id:'tt1', name:'Türen EG montieren', hours:16, monteurHours:{}, kwHours:{}, fertig:false },
+      { id:'tt2', name:'Türen OG montieren', hours:16, monteurHours:{}, kwHours:{}, fertig:false },
+      { id:'tt3', name:'Beschläge & Feinjustierung', hours:8, monteurHours:{}, kwHours:{}, fertig:false },
+    ],
+    docs: []
+  };
+  state.baustellen.push(testBs);
+
+  // Team (Luc + 3 Monteure) für den Zeitraum in den Wochenplan eintragen
+  if (!state.plan) state.plan = {};
+  const alleTeamIds = [luc.id, ...teamIds];
+  for (let d = new Date(von+'T12:00'); d <= new Date(bis+'T12:00'); d.setDate(d.getDate()+1)) {
+    if (d.getDay() === 0) continue; // Sonntag überspringen
+    const ds = fmtDate(d);
+    if (!state.plan[ds]) state.plan[ds] = {};
+    alleTeamIds.forEach(maId => {
+      state.plan[ds]['ma'+maId+'_'+ds] = { maId, bsId: testBs.id, farbeHex: testBs.farbeHex, notiz: '' };
+    });
+  }
+
+  state._testBaustelleAngelegt = true;
+  save();
+}
+
+
+// Der Gesamtzustand wird nicht mehr gespeichert. Jede Aenderung, die noch keinen sicheren
+// Endpunkt hat, meldet das sichtbar statt still verworfen zu werden.
+function save() {
+  toast('Nicht gespeichert', 'Diese Funktion ist in der Monteur-App noch nicht angebunden.', '⚠️');
+}
+
+function setSyncStatus(state, label) {
+  const dot = document.getElementById('sync-dot');
+  const lbl = document.getElementById('sync-label');
+  if (dot) dot.className = 'sync-dot' + (state==='ok'?' ok':state==='err'?' err':'');
+  if (lbl) lbl.textContent = label;
+}
+
+// ── START ──
+// Pilot-App: niemals automatisch auf den produktiven Worker ausweichen.
+const MONTEUR_WORKER_URL = String(window.MONTEUR_TEST_WORKER_URL || '').trim();
+const MONTEUR_TEST_HOST_OK = window.lagertoolPilotWorkerAllowed(MONTEUR_WORKER_URL);
+window.addEventListener('load', function () {
+  MonteurApi.configure({ baseUrl: MONTEUR_WORKER_URL, onSessionEnd: onSessionEnded });
+  load();
+  setSyncStatus('ok', 'Bereit');
+});
+
+function onSessionEnded() {
+  window.PilotPin?.close();
+  window.MonteurAssistant?.reset();
+  if (!currentLoginUser) return;
+  currentLoginUser = null;
+  state = emptyState();
+  document.getElementById('login-screen').style.display = 'flex';
+  document.getElementById('login-pin').value = '';
+  const errEl = document.getElementById('login-error');
+  errEl.textContent = 'Die Sitzung ist abgelaufen. Bitte erneut anmelden.';
+  errEl.style.display = 'block';
+}
+
+// Laedt nur die Daten, die dieser Monteur sehen darf. Alles kommt vom Worker.
+async function loadMonteurData() {
+  const me = currentLoginUser;
+  const mo = getMonday(new Date());
+  const from = fmtDate(addDays(mo, -14));
+  const to = fmtDate(addDays(mo, 27));
+  const [sites, plan, artikel, bst, meld, werk, ret, arb, rap] = await Promise.all([
+    MonteurApi.get('/app/monteur/sites'),
+    MonteurApi.get('/app/monteur/plan', { from, to }),
+    MonteurApi.get('/app/monteur/artikel'),
+    MonteurApi.get('/app/monteur/bestellungen'),
+    MonteurApi.get('/app/monteur/meldungen'),
+    MonteurApi.get('/app/monteur/werkzeuge'),
+    MonteurApi.get('/app/monteur/retouren'),
+    MonteurApi.get('/app/monteur/arbeitsleistungen'),
+    MonteurApi.get('/app/monteur/rapporte')
+  ]);
+  if (!MonteurApi.hasSession() || currentLoginUser !== me) throw new MonteurApi.ApiError(401, 'session_changed');
+  const neu = emptyState();
+  neu.mitarbeiter = [me];
+  neu.baustellen = sites.sites.map(siteToLocal);
+  const farbe = Object.fromEntries(neu.baustellen.map(b => [String(b.id), b.farbeHex]));
+  for (const e of plan.eintraege) {
+    if (!neu.plan[e.datum]) neu.plan[e.datum] = {};
+    if(e.status){neu.plan[e.datum]['status_ma'+me.id]={maId:me.id,status:e.status,farbeHex:e.farbeHex,notiz:e.notiz||''};continue;}
+    neu.plan[e.datum]['ma' + me.id + '_' + e.datum] = {
+      maId: me.id, bsId: e.siteId, farbeHex: farbe[String(e.siteId)] || '#8a8f98', notiz: e.notiz || ''
+    };
+  }
+  neu.artikel = artikel.artikel.map(a => ({ id: a.id, name: a.name, einheit: a.einheit, kat: a.kategorie, bestand: a.bestand, min: a.min }));
+  neu.orders = bst.bestellungen.map(o => orderToLocal(o, me));
+  // Buero-Nachrichten (alte Meldungsliste) sind hier nicht angebunden und bleiben leer.
+  neu.monteurMeldungen = [];
+  neu.meineMeldungen = meld.meldungen.map(m => ({ id: m.id, datum: m.createdAt, siteId: m.siteId, siteName: (sites.sites.find(x => String(x.id) === String(m.siteId)) || {}).name || '', type: m.type, message: m.message, status: m.status, quittierbar: m.quittierbar, verlauf: m.verlauf || [] }));
+  neu.meineRapporte = rap.rapporte;
+  neu.meineRetouren = ret.retouren.map(r => ({ id: r.id, datum: r.createdAt, artikelName: r.artikelName, menge: r.menge, beschreibung: r.beschreibung, status: r.status, siteName: r.siteName }));
+  neu.meineArbeit = arb.eintraege.map(a => ({ id: a.id, datum: a.datum, stunden: a.stunden, taetigkeit: a.taetigkeit, siteName: a.siteName }));
+  neu.werkzeug = werk.werkzeuge.map(w => ({ id: w.id, name: w.name, kat: w.kategorie, status: w.status, standort: w.standort, verantwortlich: w.verantwortlich }));
+  state = neu;
+}
+
+// Felder, die die Oberflaeche erwartet. Sammlungen, die der Worker nicht liefert, bleiben leer.
+function siteToLocal(s) {
+  return Object.assign({ farbeHex: '#8a8f98', tasks: [], maengelListe: [], nacharbeitListe: [], leistungHistorie: [], monteure: [] }, s);
+}
+
+function orderToLocal(o, me) {
+  return {
+    id: o.id,
+    datum: o.createdAt ? new Date(o.createdAt).toLocaleString('de-CH') : '',
+    fahrzeug: '',
+    fahrzeugId: null,
+    maId: me.id,
+    monteur: (me.vorname + ' ' + (me.nachname || '')).trim(),
+    bemerkung: o.bemerkung || '',
+    status: o.status,
+    mailStatus: o.mail ? o.mail.status : 'unbekannt',
+    items: (o.items || []).map(i => ({ name: i.name, menge: i.menge, einheit: i.einheit, inStock: false }))
+  };
+}
+
+function renderAllIfLoggedIn() {
+  if (!currentLoginUser) return;
+  const active = document.querySelector('.page.active');
+  if (active) showPage(active.id.replace('page-',''), true);
+  updateMeldungenBadge();
+  updateVerrechnungReminder();
+}
+
+// ════════════════════════════════════════════════════════
+// LOGIN
+// ════════════════════════════════════════════════════════
+document.addEventListener('click', e => {
+  document.querySelectorAll('.sp-dropdown.open').forEach(dd => {
+    if (!dd.parentElement.contains(e.target)) dd.classList.remove('open');
+  });
+});
+
+async function doLogin() {
+  const errEl = document.getElementById('login-error');
+  const name = document.getElementById('login-name').value.trim();
+  const pin = document.getElementById('login-pin').value;
+  errEl.style.display = 'none';
+  if (!MONTEUR_TEST_HOST_OK) {errEl.textContent='Testserver nicht eingerichtet – Anmeldung gesperrt.';errEl.style.display='block';return;}
+  if (!name || !/^\d{4}$/.test(pin)) {
+    errEl.textContent = 'Bitte Name und 4-stelligen PIN eingeben';
+    errEl.style.display = 'block';
+    return;
+  }
+  try {
+    const login = await MonteurApi.login(name, pin);
+    if (login.pinWechselPflicht) {
+      document.getElementById('login-pin').value = '';
+      PilotPin.open({ change: (alt, neu) => MonteurApi.changePin(alt, neu),
+        cancel: () => MonteurApi.endSession(),
+        complete: () => { errEl.textContent = 'PIN geändert. Bitte mit dem neuen PIN anmelden.'; errEl.style.display = 'block'; } });
+      return;
+    }
+    const profil = await MonteurApi.get('/app/monteur/profil');
+    currentLoginUser = {
+      id: profil.profil.id,
+      vorname: profil.profil.vorname || '',
+      nachname: profil.profil.nachname || '',
+      funktion: profil.profil.funktion || ''
+    };
+    document.getElementById('login-pin').value = '';
+    await loadMonteurData();
+    finishLogin();
+  } catch (e) {
+    if (e.code === 'session_changed') return;
+    currentLoginUser = null;
+    MonteurApi.endSession();
+    state = emptyState();
+    document.getElementById('login-pin').value = '';
+    if (e.code === 'session_changed') return;
+    errEl.textContent = MonteurApi.messageFor(e);
+    errEl.style.display = 'block';
+  }
+}
+
+function doLogout() {
+  window.PilotPin?.close();
+  window.MonteurAssistant?.reset();
+  currentLoginUser = null;
+  MonteurApi.logout();   // widerruft die Sitzung am Server und beendet die lokale Sitzung
+  state = emptyState();
+  document.getElementById('login-screen').style.display = 'flex';
+  document.getElementById('login-name').value = '';
+  document.getElementById('login-pin').value = '';
+}
+
+function finishLogin() {
+  if (!MonteurApi.hasSession() || !currentLoginUser) return;
+  window.MonteurAssistant?.show();
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('header-name').textContent = currentLoginUser.vorname + ' ' + (currentLoginUser.nachname||'');
+  showPage('bestellung');
+  updateMeldungenBadge();
+  updateVerrechnungReminder();
+}
+
+// ════════════════════════════════════════════════════════
+// NAVIGATION
+// ════════════════════════════════════════════════════════
+function showPage(id, silent) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+  const pageEl = document.getElementById('page-' + id);
+  if (pageEl) pageEl.classList.add('active');
+  const navBtn = document.querySelector('.nav-item[data-page="'+id+'"]');
+  if (navBtn) navBtn.classList.add('active');
+
+  if (id === 'bestellung') { renderKatPills(); renderArtikelGrid(); renderCartBar(); }
+  if (id === 'baustatus') renderBaustatus();
+  if (id === 'wochenplan') renderWochenplan();
+  if (id === 'meldungen') renderMeldungen();
+  if (id === 'profil') renderProfil();
+  if (id === 'werkzeug') renderWerkzeugPage();
+}
+
+// ════════════════════════════════════════════════════════
+// BESTELLUNG
+// ════════════════════════════════════════════════════════
+function switchBestTab(tab) {
+  bestTab = tab;
+  ['bestellen','offen','geliefert','retouren','jahresbericht'].forEach(t => {
+    document.getElementById('best-tab-'+t).classList.toggle('hidden', t !== tab);
+    const btn = document.getElementById('best-tab-'+t+'-btn');
+    if (btn) btn.className = 'btn btn-sm' + (t===tab ? ' btn-primary' : '');
+  });
+  document.getElementById('cart-bar').classList.toggle('show', tab === 'bestellen' && cart.length > 0);
+  if (tab === 'offen') renderOrderList('offen');
+  if (tab === 'geliefert') renderOrderList('geliefert');
+  if (tab === 'retouren') renderRetouren();
+  if (tab === 'jahresbericht') renderMonteurKontrolle();
+}
+
+function renderKatPills() {
+  const el = document.getElementById('best-kat-pills');
+  if (!el) return;
+  const kats = (state.kategorien||[]).length
+    ? state.kategorien.slice().sort((a,b)=>(a.order||0)-(b.order||0)).map(k=>k.name).filter(n => (state.artikel||[]).some(a=>a.kat===n))
+    : [...new Set((state.artikel||[]).map(a=>a.kat).filter(Boolean))].sort();
+  el.innerHTML = `<button class="pill ${!bestSelKat?'active':''}" onclick="bestSelKat='';renderKatPills();renderArtikelGrid()">Alle</button>` +
+    kats.map(k => `<button class="pill ${bestSelKat===k?'active':''}" onclick="bestSelKat='${k.replace(/'/g,"\\'")}';renderKatPills();renderArtikelGrid()">${k}</button>`).join('');
+}
+
+function renderArtikelGrid() {
+  const el = document.getElementById('best-artikel-grid');
+  if (!el) return;
+  const q = (document.getElementById('best-search')?.value||'').trim().toLowerCase();
+  let liste = sortArtikelListe((state.artikel||[]).filter(a => {
+    if (bestSelKat && a.kat !== bestSelKat) return false;
+    if (q && !(a.name||'').toLowerCase().includes(q) && !(a.nr||'').toLowerCase().includes(q)) return false;
+    return true;
+  }));
+  if (!liste.length) { el.innerHTML = '<div class="empty">Keine Artikel gefunden</div>'; return; }
+  el.innerHTML = liste.map(a => {
+    const imCart = cart.find(c => c.artikelId === a.id);
+    const bestand = a.bestand||0, min = a.min||0;
+    const col = bestand===0 ? 'var(--red)' : bestand<min ? 'var(--accent)' : 'var(--green)';
+    return `<div class="art-card ${imCart?'in-cart':''}" onclick="toggleCart(${a.id})">
+      <div style="flex:1;min-width:0">
+        <div class="art-name">${a.name}</div>
+        <div class="art-meta">${a.kat||''} · ${a.nr||''}</div>
+        ${imCart ? `<div class="qty-ctrl" onclick="event.stopPropagation()">
+          <button class="qty-btn" onclick="changeCartQty(${a.id},-1)">−</button>
+          <span class="qty-val">${imCart.menge}</span>
+          <button class="qty-btn" onclick="changeCartQty(${a.id},1)">+</button>
+        </div>` : ''}
+      </div>
+      <div class="art-lager" style="color:${col}">Lager: ${bestand}</div>
+    </div>`;
+  }).join('');
+}
+
+function toggleCart(artikelId) {
+  const ex = cart.find(c => c.artikelId === artikelId);
+  if (ex) cart = cart.filter(c => c.artikelId !== artikelId);
+  else cart.push({artikelId, menge:1});
+  renderArtikelGrid(); renderCartBar();
+}
+function changeCartQty(artikelId, delta) {
+  const c = cart.find(x => x.artikelId === artikelId);
+  if (!c) return;
+  const neu = c.menge + delta;
+  if (neu <= 0) { cart = cart.filter(x => x.artikelId !== artikelId); }
+  else { c.menge = neu; }
+  renderArtikelGrid(); renderCartBar();
+}
+function renderCartBar() {
+  const bar = document.getElementById('cart-bar');
+  if (bestTab !== 'bestellen' || !cart.length) { bar.classList.remove('show'); return; }
+  bar.classList.add('show');
+  const totalQty = cart.reduce((s,c)=>s+c.menge,0);
+  document.getElementById('cart-bar-text').textContent = `${cart.length} Artikel (${totalQty} Stk) im Warenkorb`;
+}
+function showCartModal() {
+  const el = document.getElementById('cart-list');
+  el.innerHTML = cart.map(c => {
+    const a = (state.artikel||[]).find(x => x.id === c.artikelId);
+    if (!a) return '';
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)">
+      <div>
+        <div style="font-weight:600;font-size:13px">${a.name}</div>
+        <div style="font-size:11px;color:var(--muted)">${a.nr||''}</div>
+      </div>
+      <div class="qty-ctrl" style="margin-top:0">
+        <button class="qty-btn" onclick="changeCartQty(${a.id},-1);showCartModal()">−</button>
+        <span class="qty-val">${c.menge}</span>
+        <button class="qty-btn" onclick="changeCartQty(${a.id},1);showCartModal()">+</button>
+      </div>
+    </div>`;
+  }).join('') || '<div class="empty">Warenkorb leer</div>';
+  document.getElementById('cart-modal').classList.add('open');
+}
+function closeCartModal() { document.getElementById('cart-modal').classList.remove('open'); }
+
+const bestellRequestIds = {};
+function requestIdFor(key) {
+  if (!bestellRequestIds[key]) bestellRequestIds[key] = MonteurApi.newRequestId();
+  return bestellRequestIds[key];
+}
+
+async function submitBestellung() {
+  if (!cart.length) return toast('Fehler', 'Warenkorb ist leer', '⚠️');
+  const bemerkung = (document.getElementById('best-bemerkung')?.value || '').trim();
+  const heute = fmtDate(new Date());
+  const heuteEintrag = state.plan?.[heute]?.['ma' + currentLoginUser.id + '_' + heute];
+  const siteId = heuteEintrag ? heuteEintrag.bsId : null;
+  const ausLager = [];
+  const bestellen = [];
+  for (const c of cart) {
+    const a = state.artikel.find(x => x.id === c.artikelId);
+    if (!a) continue;
+    if (siteId && (a.bestand || 0) >= c.menge) ausLager.push({ a, menge: c.menge });
+    else bestellen.push({ artikelId: a.id, menge: c.menge, name: a.name, einheit: a.einheit });
+  }
+  const meldungen = [];
+  try {
+    for (const { a, menge } of ausLager) {
+      const key = 'ent:' + a.id + ':' + menge;
+      await MonteurApi.post('/app/monteur/materialentnahme', { artikelId: a.id, menge, siteId, requestId: requestIdFor(key) });
+      delete bestellRequestIds[key];
+      meldungen.push('Entnommen: ' + a.name + ' ' + menge + ' ' + (a.einheit || 'Stk'));
+    }
+    if (bestellen.length) {
+      const key = 'bst:' + bestellen.map(b => b.artikelId + 'x' + b.menge).join(',') + ':' + bemerkung;
+      const r = await MonteurApi.post('/app/monteur/bestellung', {
+        items: bestellen.map(b => ({ artikelId: b.artikelId, menge: b.menge })), bemerkung, siteId: siteId || undefined, requestId: requestIdFor(key)
+      });
+      delete bestellRequestIds[key];
+      meldungen.push(r.bestellung.mail.status === 'sent'
+        ? 'Bestellung gesendet.'
+        : 'Bestellung gespeichert. E-Mail an das Büro noch nicht gesendet.');
+    }
+  } catch (e) {
+    toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+    await loadMonteurData().catch(() => {});
+    renderArtikelGrid(); renderCartBar();
+    return;
+  }
+  cart = [];
+  closeCartModal();
+  document.getElementById('best-bemerkung').value = '';
+  await loadMonteurData();
+  renderArtikelGrid(); renderCartBar();
+  toast('Gespeichert', meldungen.join(' '), '📤');
+}
+
+
+// ── RETOUREN ──
+// Erfassen und eigene Retouren anzeigen. Keine Preisfelder: der Server uebernimmt nur Artikel, Menge und Text.
+const RETOUR_STATUS = { eingegangen: '📥 Eingegangen' };
+
+function renderRetouren() {
+  const el = document.getElementById('best-tab-retouren');
+  if (!el) return;
+  const artikelOptionen = (state.artikel || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'))
+    .map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+  const liste = (state.meineRetouren || []).slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  el.innerHTML = `
+    <div class="card">
+      <div style="font-weight:700;font-size:13px;margin-bottom:10px">+ Retoure melden</div>
+      <label>Artikel (optional)</label>
+      <select id="ret-artikel"><option value="">– kein Artikel –</option>${artikelOptionen}</select>
+      <label>Menge (optional)</label>
+      <input type="number" id="ret-menge" min="1" max="10000" step="1" inputmode="numeric">
+      <label>Was ist passiert? *</label>
+      <textarea id="ret-text" rows="3" placeholder="z.B. Lieferung falsch, Artikel beschädigt"></textarea>
+      <button class="btn btn-primary btn-block" onclick="submitRetoure()">📥 Retoure senden</button>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13px;margin-bottom:10px">Meine Retouren</div>
+      ${liste.length ? liste.map(r => `
+        <div class="wz-item">
+          <div style="flex:1;min-width:160px">
+            <div class="wz-name">${escapeHtml(r.artikelName || 'Ohne Artikel')}${r.menge ? ' · ' + escapeHtml(r.menge) + ' Stk' : ''}</div>
+            <div class="wz-meta">${escapeHtml(String(r.datum || '').slice(0, 10))} · ${escapeHtml(r.beschreibung || '')}</div>
+          </div>
+          <span class="badge badge-blue">${RETOUR_STATUS[r.status] || escapeHtml(r.status)}</span>
+        </div>`).join('') : '<div class="empty">Noch keine Retouren gemeldet</div>'}
+    </div>`;
+}
+
+async function submitRetoure() {
+  const text = (document.getElementById('ret-text')?.value || '').trim();
+  if (text.length < 5) return toast('Fehler', 'Bitte beschreiben, was passiert ist (mind. 5 Zeichen)', '⚠️');
+  const artikelId = document.getElementById('ret-artikel')?.value || '';
+  const mengeRaw = (document.getElementById('ret-menge')?.value || '').trim();
+  const menge = mengeRaw === '' ? undefined : Number(mengeRaw);
+  if (menge !== undefined && (!Number.isInteger(menge) || menge < 1)) return toast('Fehler', 'Menge muss eine ganze Zahl ab 1 sein', '⚠️');
+  const heute = fmtDate(new Date());
+  const heuteEintrag = state.plan?.[heute]?.['ma' + currentLoginUser.id + '_' + heute];
+  // Anfrage-ID je Inhalt: ein Wiederholen desselben Formulars bucht nicht doppelt.
+  const key = 'ret:' + artikelId + ':' + (menge ?? '') + ':' + text;
+  try {
+    await MonteurApi.post('/app/monteur/retoure', {
+      artikelId: artikelId || undefined,
+      menge,
+      beschreibung: text,
+      siteId: heuteEintrag ? heuteEintrag.bsId : undefined,
+      requestId: requestIdFor(key)
+    });
+    delete bestellRequestIds[key];
+    document.getElementById('ret-text').value = '';
+    document.getElementById('ret-menge').value = '';
+    document.getElementById('ret-artikel').value = '';
+    await loadMonteurData();
+    renderRetouren();
+    toast('Retoure gesendet', '', '📥');
+  } catch (e) {
+    toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+  }
+}
+
+function renderOrderList(filter) {
+  const el = document.getElementById('best-tab-'+filter);
+  if (!el) return;
+  const ma = currentLoginUser;
+  const meinFzg = getMaFahrzeug(ma);
+  const orders = (state.orders||[]).filter(o => {
+    const istMeine = (meinFzg && (o.fahrzeug===meinFzg.name || o.fahrzeugId===meinFzg.id)) || o.maId===ma.id;
+    if (!istMeine) return false;
+    return filter==='geliefert' ? o.status==='geliefert' : o.status!=='geliefert';
+  }).sort((a,b) => b.id - a.id);
+
+  if (!orders.length) { el.innerHTML = `<div class="empty">Keine ${filter==='geliefert'?'gelieferten':'offenen'} Bestellungen</div>`; return; }
+  el.innerHTML = orders.map(o => {
+    const alleVerr = (o.items||[]).length && (o.items||[]).every(i=>i.verrechnet);
+    const teilVerr = (o.items||[]).some(i=>i.verrechnet) && !alleVerr;
+    const verrLabel = alleVerr ? '💰 Verrechnet' : teilVerr ? '💰 Teilweise' : '';
+    return `<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:start;gap:8px;margin-bottom:6px">
+        <div style="font-weight:700;font-size:13px">${o.datum}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          <span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--surface2);color:${o.status==='geliefert'?'var(--green)':'var(--accent)'}">${o.status==='geliefert'?'✅ Geliefert':'⏳ Offen'}</span>
+          ${verrLabel ? `<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--surface2);color:${alleVerr?'var(--green)':'var(--accent)'}">${verrLabel}</span>` : ''}
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted)">${(o.items||[]).map(i=>`${i.name} ×${i.menge}`).join(' · ')}</div>
+      ${o.bemerkung ? `<div style="font-size:11px;color:var(--muted);font-style:italic;margin-top:4px">${o.bemerkung}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+// ════════════════════════════════════════════════════════
+// WERKZEUG (pro eigenes Fahrzeug)
+// ════════════════════════════════════════════════════════
+
+const WZ_BADGE = {
+  ok: '<span class="badge badge-green">✅ Verfügbar</span>',
+  angefragt: '<span class="badge badge-blue">📩 Reparatur angefragt</span>',
+  defekt: '<span class="badge badge-yellow">🔧 Defekt</span>',
+  ausgesondert: '<span class="badge badge-red">❌ Ausgesondert</span>'
+};
+
+function escapeHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Zeigt alle Werkzeuge, die der Server liefert. Keine Fahrzeug-Filterung.
+function renderWerkzeugPage() {
+  const el = document.getElementById('wz-list');
+  if (!el) return;
+  const werkzeuge = state.werkzeug || [];
+  if (!werkzeuge.length) { el.innerHTML = '<div class="card empty">Keine Werkzeuge im System erfasst.</div>'; return; }
+  const sortiert = werkzeuge.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
+  el.innerHTML = '<div class="card">' + sortiert.map(w => {
+    const badge = WZ_BADGE[w.status] || WZ_BADGE.ok;
+    const ort = ortText(w.standort);
+    const halter = w.verantwortlich === 'ich' ? 'Bei dir'
+      : w.verantwortlich === 'andere' ? 'Bei einem anderen Monteur'
+      : 'Frei';
+    const id = JSON.stringify(String(w.id));
+    const aktionen = [];
+    if (w.verantwortlich === 'ich') {
+      aktionen.push(`<button class="btn btn-sm" onclick='wzRueckgabe(${id})'>↩️ Zurückgeben</button>`);
+    } else if (!w.verantwortlich && w.status === 'ok') {
+      aktionen.push(`<button class="btn btn-sm" onclick='wzAusgabe(${id})'>📤 Ausgeben</button>`);
+    }
+    if (w.status !== 'angefragt' && (w.verantwortlich === 'ich' || !w.verantwortlich)) {
+      aktionen.push(`<button class="btn btn-danger btn-sm" onclick='wzAnfrage(${id})'>📩 Reparatur</button>`);
+    }
+    aktionen.push(`<button class="btn btn-sm" onclick='wzVerlauf(${id})'>📜 Verlauf</button>`);
+    return `<div class="wz-item">
+      <div style="flex:1;min-width:160px">
+        <div class="wz-name">${escapeHtml(w.name)}</div>
+        <div class="wz-meta">${escapeHtml(w.kat || '')} · Standort: ${escapeHtml(ort)} · ${halter}</div>
+      </div>
+      ${badge}
+      <div class="wz-actions">${aktionen.join(' ')}</div>
+    </div>`;
+  }).join('') + '</div>';
+}
+
+// Lesbarer Standort: Lager, Baustelle oder bei einem Monteur (ohne Namen).
+function ortText(ort) {
+  if (!ort) return '–';
+  if (ort.typ === 'lager') return ort.name || 'Lager';
+  if (ort.typ === 'baustelle') return ort.name || 'Baustelle';
+  return 'beim Monteur';
+}
+
+// Heute geplante Baustelle, falls vorhanden. Sonst wird ohne Baustelle gebucht.
+function heutigeBaustelleId() {
+  const heute = fmtDate(new Date());
+  const e = state.plan?.[heute]?.['ma' + currentLoginUser.id + '_' + heute];
+  return e ? e.bsId : null;
+}
+
+
+
+async function wzAusgabe(id) {
+  const key = 'wz-ausgabe:' + id;
+  try {
+    await MonteurApi.post('/app/monteur/werkzeug/bewegung', { werkzeugId: id, aktion: 'ausgabe', siteId: heutigeBaustelleId() || undefined, requestId: requestIdFor(key) });
+    delete bestellRequestIds[key];
+    await loadMonteurData();
+    renderWerkzeugPage();
+    toast('Ausgegeben', (state.werkzeug.find(w => String(w.id) === String(id)) || {}).name || '', '📤');
+  } catch (e) {
+    toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+    await loadMonteurData().catch(() => {});
+    renderWerkzeugPage();
+  }
+}
+
+async function wzRueckgabe(id) {
+  const key = 'wz-rueck:' + id;
+  try {
+    await MonteurApi.post('/app/monteur/werkzeug/bewegung', { werkzeugId: id, aktion: 'rueckgabe', lagerort: 'Lager', requestId: requestIdFor(key) });
+    delete bestellRequestIds[key];
+    await loadMonteurData();
+    renderWerkzeugPage();
+    toast('Zurückgegeben', (state.werkzeug.find(w => String(w.id) === String(id)) || {}).name || '', '↩️');
+  } catch (e) {
+    toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+    await loadMonteurData().catch(() => {});
+    renderWerkzeugPage();
+  }
+}
+
+function wzAnfrage(id) {
+  const w = (state.werkzeug || []).find(x => String(x.id) === String(id));
+  if (!w) return;
+  document.getElementById('wz-modal-title').textContent = '📩 Reparatur melden';
+  document.getElementById('wz-modal-content').innerHTML = `
+    <p style="font-size:13px;margin-bottom:12px;color:var(--muted)"><strong style="color:var(--text)">${escapeHtml(w.name)}</strong> wird als reparaturbedürftig gemeldet.</p>
+    <label>Grund / Defekt *</label><input type="text" id="wz-aktion-info" placeholder="z.B. Defekt Akku">`;
+  document.getElementById('wz-modal-confirm').onclick = () => wzAnfrageBestaetigen(id);
+  document.getElementById('wz-modal').classList.add('open');
+}
+
+async function wzAnfrageBestaetigen(id) {
+  const info = document.getElementById('wz-aktion-info')?.value?.trim() || '';
+  if (info.length < 3) return toast('Fehler', 'Bitte Grund/Defekt angeben (mind. 3 Zeichen)', '⚠️');
+  const key = 'wz-rep:' + id;
+  try {
+    await MonteurApi.post('/app/monteur/werkzeug/reparatur', { werkzeugId: id, beschreibung: info, requestId: requestIdFor(key) });
+    delete bestellRequestIds[key];
+    closeWzModal();
+    await loadMonteurData();
+    renderWerkzeugPage();
+    toast('Reparatur gemeldet', '', '📩');
+  } catch (e) {
+    toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+    closeWzModal();
+    await loadMonteurData().catch(() => {});
+    renderWerkzeugPage();
+  }
+}
+
+async function wzVerlauf(id) {
+  const w = (state.werkzeug || []).find(x => String(x.id) === String(id));
+  document.getElementById('wz-modal-title').textContent = '📜 Verlauf';
+  document.getElementById('wz-modal-content').innerHTML = '<p style="font-size:13px;color:var(--muted)">Lade…</p>';
+  document.getElementById('wz-modal-confirm').onclick = closeWzModal;
+  document.getElementById('wz-modal').classList.add('open');
+  try {
+    const r = await MonteurApi.get('/app/monteur/werkzeug/' + encodeURIComponent(String(id)) + '/bewegungen');
+    const art = { ausgabe: 'Ausgabe', rueckgabe: 'Rückgabe', reparatur: 'Reparatur gemeldet' };
+    const zeilen = r.verlauf.map(v => {
+      const wer = v.verantwortlich === 'ich' ? 'du' : v.verantwortlich === 'andere' ? 'anderer Monteur' : '';
+      const ort = ortText(v.nach);
+      const notiz = v.beschreibung ? '<br><span style="color:var(--muted)">' + escapeHtml(v.beschreibung) + '</span>' : '';
+      return `<div style="font-size:12px;padding:6px 0;border-bottom:1px solid var(--border)">${escapeHtml(v.datum)} · ${art[v.aktion] || escapeHtml(v.aktion)}${wer ? ' · ' + wer : ''}${ort ? ' · ' + escapeHtml(ort) : ''}${notiz}</div>`;
+    }).join('');
+    document.getElementById('wz-modal-content').innerHTML = `<p style="font-size:13px;margin-bottom:8px"><strong>${escapeHtml(w ? w.name : '')}</strong></p>` + (zeilen || '<p style="font-size:12px;color:var(--muted)">Noch keine Bewegungen.</p>');
+  } catch (e) {
+    document.getElementById('wz-modal-content').innerHTML = `<p style="font-size:13px;color:var(--red)">${escapeHtml(MonteurApi.messageFor(e))}</p>`;
+  }
+}
+
+// Werkzeug-Mails laufen nicht mehr aus dem Browser. Die Anbindung folgt ueber den Worker.
+async function sendWerkzeugMail(w, aktionText, info) {}
+
+function closeWzModal() {
+  document.getElementById('wz-modal').classList.remove('open');
+}
+
+// ════════════════════════════════════════════════════════
+// BAUSTELLEN-STATUS
+// ════════════════════════════════════════════════════════
+function renderBaustatus() {
+  const el = document.getElementById('baustatus-content');
+  const ma = currentLoginUser;
+  const istChefMonteurFn = (bau) => bau.chefMonteurId && bau.chefMonteurId === ma?.id;
+  const meinName = (ma.vorname+' '+(ma.nachname||'')).trim();
+
+  const baustellen = (state.baustellen||[]).filter(bau => {
+    if (bau.beendet) return false;
+    if (istChefMonteurFn(bau)) return true;
+    const hatStunden = (bau.tasks||[]).some(t => t.monteurHours && Object.keys(t.monteurHours).some(k => k===meinName));
+    const hatZuweisung = Object.values(state.plan||{}).some(tag => Object.values(tag||{}).some(e => e.maId===ma.id && e.bsId===bau.id));
+    return hatStunden || hatZuweisung;
+  });
+
+  if (!baustellen.length) { el.innerHTML = '<div class="empty">Keine Baustellen für dich gefunden.</div>'; return; }
+
+  el.innerHTML = baustellen.map(bau => {
+    const tasks = bau.tasks || [];
+    const soll = tasks.reduce((s,t)=>s+(t.hours||0),0);
+    const ist = tasks.reduce((s,t)=>s+Object.values(t.monteurHours||{}).reduce((a,b)=>a+b,0),0);
+    const pct = soll>0 ? Math.round((ist/soll)*100) : 0;
+    const istChef = istChefMonteurFn(bau);
+    const montageInfo = [bau.montageArt, bau.montageDetail].filter(Boolean).join(' – ');
+    const team = [...new Set([...(bau.teamMonteurIds||[]), bau.chefMonteurId].filter(Boolean))]
+      .map(id => (state.mitarbeiter||[]).find(m => m.id === id))
+      .filter(Boolean);
+
+    const taskRows = tasks.map(t => {
+      const tIst = Object.values(t.monteurHours||{}).reduce((a,b)=>a+b,0);
+      const meineStd = t.monteurHours?.[meinName] || 0;
+      const canDelete = meineStd > 0;
+      const fertigBtn = istChef
+        ? `<button onclick="bsTaskToggleFertig(${bau.id},'${t.id}')" style="background:none;border:1px solid ${t.fertig?'var(--green)':'var(--border)'};border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer;color:${t.fertig?'var(--green)':'var(--muted)'};white-space:nowrap">${t.fertig?'✅ Fertig':'○ Offen'}</button>`
+        : '';
+      return `<div class="task-row" style="${t.fertig?'opacity:0.6;':''}">
+        <div style="flex:1;min-width:0">
+          <div style="${t.fertig?'text-decoration:line-through;color:var(--muted)':''}">${t.fertig?'✓ ':''}${t.name}</div>
+          <div style="font-size:10px;color:var(--muted)">${tIst.toFixed(1)}h / ${t.hours.toFixed(1)}h Soll</div>
+          ${meineStd>0 ? `<div style="font-size:10px;color:var(--accent2);margin-top:2px">Meine: ${meineStd}h ${canDelete?`<span onclick="bsDeleteEigeneStunden(${bau.id},'${t.id}')" style="color:var(--red);cursor:pointer;margin-left:6px">✕ löschen</span>`:''}</div>` : ''}
+        </div>
+        <div style="display:flex;gap:4px;align-items:center;flex-shrink:0">
+          ${fertigBtn}
+          ${!t.fertig ? `<input type="number" id="bsh_${bau.id}_${t.id}" placeholder="Std." step="0.5" min="0" style="width:55px;padding:6px;margin:0;font-size:13px">
+          <button class="btn btn-sm btn-primary" onclick="bsBuchenEigene(${bau.id},'${t.id}')">OK</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+
+    // Fertige Tasks zählen für Fortschritt
+    const fertigCount = tasks.filter(t => t.fertig).length;
+
+    return `<div class="card">
+      <div class="bs-header">
+        <div>
+          <div class="bs-name">🏗️ ${bau.name}</div>
+          <div class="bs-meta">${bau.kunde||''}${bau.von?' · '+bau.von+' – '+(bau.bis||'?'):''}${montageInfo?' · '+montageInfo:''}</div>
+        </div>
+        ${istChef ? '<span style="font-size:10px;font-weight:700;color:var(--accent);background:rgba(232,184,75,.12);padding:2px 8px;border-radius:10px">👷 Chef</span>' : ''}
+      </div>
+      ${soll>0 ? `<div class="progress-bar"><div class="progress-fill" style="width:${Math.min(pct,100)}%;background:${ist>soll?'var(--red)':'var(--accent2)'}"></div></div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:8px;display:flex;gap:12px">
+        <span>${ist.toFixed(1)}h / ${soll.toFixed(1)}h (${pct}%)</span>
+        ${tasks.length ? `<span style="color:${fertigCount===tasks.length?'var(--green)':'var(--muted)'}">✓ ${fertigCount}/${tasks.length} Positionen fertig</span>` : ''}
+      </div>` : ''}
+      ${taskRows || '<div class="empty" style="padding:12px">Keine Tasks erfasst</div>'}
+      ${istChef ? `
+      <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px">
+        <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:10px">📊 Leistungserfassung (Chef)</div>
+
+        <div style="margin-bottom:10px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;margin-bottom:6px">🔴 Mangel erfassen</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px">
+            <select id="bs_maengel_ma_${bau.id}" style="padding:6px;font-size:12px;margin:0;background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:6px">
+              <option value="">— Verursacher —</option>
+              ${team.map(m=>`<option value="${m.id}">${m.vorname} ${m.nachname||''}</option>`).join('')}
+            </select>
+            <input type="text" id="bs_maengel_text_${bau.id}" placeholder="Beschreibung" style="padding:6px;font-size:12px;margin:0">
+          </div>
+          <button class="btn btn-sm btn-danger" onclick="bsAddMangel(${bau.id})">+ Mangel</button>
+          ${(bau.maengelListe||[]).length ? `<div style="margin-top:6px">${(bau.maengelListe||[]).map((mg,idx)=>
+            `<div style="font-size:11px;padding:3px 8px;background:rgba(220,38,38,.08);border-radius:6px;margin-bottom:3px;display:flex;justify-content:space-between">
+              <span>🔴 <b>${mg.maName||'?'}</b> · ${mg.text} <span style="color:var(--muted)">(${mg.datum||''})</span></span>
+              <span onclick="bsDelMangel(${bau.id},${idx})" style="cursor:pointer;color:var(--red)">✕</span>
+            </div>`).join('')}</div>` : ''}
+        </div>
+
+        <div style="margin-bottom:10px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;margin-bottom:6px">⏱ Nacharbeit erfassen</div>
+          <div style="display:grid;grid-template-columns:1fr 70px 1fr;gap:6px;margin-bottom:6px">
+            <select id="bs_naa_ma_${bau.id}" style="padding:6px;font-size:12px;margin:0;background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:6px">
+              <option value="">— Monteur —</option>
+              ${team.map(m=>`<option value="${m.id}">${m.vorname} ${m.nachname||''}</option>`).join('')}
+            </select>
+            <input type="number" id="bs_naa_std_${bau.id}" placeholder="Std." step="0.5" min="0" style="padding:6px;font-size:12px;margin:0">
+            <input type="text" id="bs_naa_text_${bau.id}" placeholder="Grund" style="padding:6px;font-size:12px;margin:0">
+          </div>
+          <button class="btn btn-sm" style="border-color:var(--accent);color:var(--accent)" onclick="bsAddNacharbeit(${bau.id})">+ Nacharbeit</button>
+          ${(bau.nacharbeitListe||[]).length ? `<div style="margin-top:6px">${(bau.nacharbeitListe||[]).map((na,idx)=>
+            `<div style="font-size:11px;padding:3px 8px;background:rgba(232,184,75,.08);border-radius:6px;margin-bottom:3px;display:flex;justify-content:space-between">
+              <span>⏱ <b>${na.maName||'?'}</b> · ${na.std}h · ${na.text} <span style="color:var(--muted)">(${na.datum||''})</span></span>
+              <span onclick="bsDelNacharbeit(${bau.id},${idx})" style="cursor:pointer;color:var(--red)">✕</span>
+            </div>`).join('')}</div>` : ''}
+        </div>
+
+        <div style="margin-bottom:10px">
+          <label style="font-size:11px;color:var(--muted)">📝 Chef-Notiz (intern)</label>
+          <textarea id="bs_chefnotiz_${bau.id}" rows="2" style="width:100%;padding:6px;font-size:12px;resize:none;margin:0" placeholder="z.B. Materialfehler, Terminprobleme…" onchange="bsSaveLeistung(${bau.id})">${bau.chefNotiz||''}</textarea>
+        </div>
+
+        ${(bau.maengelListe||[]).length || (bau.nacharbeitListe||[]).length ? `<div style="font-size:11px;color:var(--muted);padding:6px 8px;background:var(--surface2);border-radius:6px">
+          📈 Total: ${(bau.maengelListe||[]).length} Mängel · ${(bau.nacharbeitListe||[]).reduce((s,n)=>s+(n.std||0),0).toFixed(1)}h Nacharbeit
+        </div>` : ''}
+      </div>
+      <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn btn-sm" onclick="bsAddTaskPrompt(${bau.id})">+ Task hinzufügen</button>
+        <button class="btn btn-sm btn-primary" onclick="bsZeigeTeamBewertung(${bau.id})">⭐ Team bewerten</button>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+// ── Chef-Monteur: Team-Mitglieder bewerten ──
+const bsKriterien = [
+  {key:'sauberkeit', label:'Sauberkeit'},
+  {key:'qualitaet', label:'Qualität'},
+  {key:'eigeninitiative', label:'Eigeninitiative'},
+  {key:'dokumentation', label:'Dokumentation'},
+  {key:'rueckmeldung', label:'Rückmeldung'},
+];
+
+function bsZeigeTeamBewertung(bauId) {
+  const bau = state.baustellen.find(b => b.id === bauId);
+  if (!bau) return;
+  // Team = alle Monteure die im Wochenplan dieser Baustelle zugewiesen sind oder Stunden gebucht haben
+  const teamIds = new Set();
+  Object.values(state.plan||{}).forEach(tag => Object.values(tag||{}).forEach(e => { if (e.bsId === bau.id) teamIds.add(e.maId); }));
+  (bau.tasks||[]).forEach(t => Object.keys(t.monteurHours||{}).forEach(name => {
+    const m = (state.mitarbeiter||[]).find(x => (x.vorname+' '+(x.nachname||'')).trim() === name);
+    if (m) teamIds.add(m.id);
+  }));
+  teamIds.delete(currentLoginUser?.id); // Chef bewertet sich nicht selbst
+  const team = [...teamIds].map(id => (state.mitarbeiter||[]).find(m => m.id === id)).filter(Boolean);
+
+  if (!team.length) return toast('Keine Team-Mitglieder', 'Niemand im Wochenplan dieser Baustelle zugewiesen', 'ℹ️');
+
+  let html = `<h1 style="font-size:17px">⭐ Team bewerten – ${bau.name}</h1>`;
+  team.forEach(m => {
+    const bew = m.bewertungen || {};
+    html += `<div class="card" style="margin-top:10px">
+      <div style="font-weight:700;font-size:14px;margin-bottom:8px">${m.vorname} ${m.nachname||''}</div>`;
+    bsKriterien.forEach(kr => {
+      const aktuell = 0;
+      let sterne = '';
+      for (let i=1;i<=5;i++) sterne += `<span id="bwstar_${kr.key}_${m.id}_${i}" onclick="bwSetStern(${m.id},'${kr.key}',${i})" style="cursor:pointer;font-size:22px;color:var(--border);margin-right:2px">★</span>`;
+      html += `<div style="margin-bottom:8px">
+        <div style="font-size:12px;font-weight:600;margin-bottom:2px">${kr.label} ${bew[kr.key]?`<span style="color:var(--muted);font-weight:400">(Ø ${bew[kr.key]})</span>`:''}</div>
+        ${sterne}
+        <input type="hidden" id="bwval_${kr.key}_${m.id}" value="0">
+      </div>`;
+    });
+    html += `<button class="btn btn-primary btn-block" onclick="bwSpeichern(${m.id})">💾 Bewertung speichern</button>
+    </div>`;
+  });
+  document.getElementById('baustatus-content').innerHTML = html + `<button class="btn btn-block" style="margin-top:14px" onclick="renderBaustatus()">← Zurück</button>`;
+}
+
+function bwSetStern(maId, key, wert) {
+  for (let i=1;i<=5;i++) {
+    const el = document.getElementById('bwstar_'+key+'_'+maId+'_'+i);
+    if (el) el.style.color = i<=wert ? 'var(--accent)' : 'var(--border)';
+  }
+  document.getElementById('bwval_'+key+'_'+maId).value = wert;
+}
+
+function bwSpeichern(maId) {
+  const m = (state.mitarbeiter||[]).find(x => x.id === maId);
+  if (!m) return;
+  if (!m.bewertungen) m.bewertungen = {};
+  const eintrag = {};
+  let ok = true;
+  bsKriterien.forEach(kr => {
+    const v = parseInt(document.getElementById('bwval_'+kr.key+'_'+maId)?.value || 0);
+    if (!v) ok = false;
+    eintrag[kr.key] = v;
+  });
+  if (!ok) return toast('Fehler','Bitte alle 5 Kriterien bewerten','⚠️');
+  eintrag.datum = new Date().toLocaleDateString('de-CH');
+  if (!m.bewertungen.eintraege) m.bewertungen.eintraege = [];
+  m.bewertungen.eintraege.push(eintrag);
+  const all = m.bewertungen.eintraege;
+  bsKriterien.forEach(kr => {
+    m.bewertungen[kr.key] = Math.round((all.reduce((s,e)=>s+(e[kr.key]||0),0)/all.length)*10)/10;
+  });
+  save();
+  toast('Gespeichert', m.vorname+' bewertet', '✅');
+}
+
+function bsAddMangel(bauId) {
+  const bau = state.baustellen.find(b => b.id === bauId); if (!bau) return;
+  const maId = parseInt(document.getElementById('bs_maengel_ma_'+bauId)?.value);
+  const text = document.getElementById('bs_maengel_text_'+bauId)?.value.trim();
+  if (!maId || !text) return toast('Fehler','Monteur und Beschreibung ausfüllen','⚠️');
+  const ma = (state.mitarbeiter||[]).find(m => m.id === maId);
+  if (!bau.maengelListe) bau.maengelListe = [];
+  const entry = { maId, maName:(ma?.vorname+' '+(ma?.nachname||'')).trim(), text, datum:new Date().toLocaleDateString('de-CH'), bauId, bauName:bau.name };
+  bau.maengelListe.push(entry);
+  if (ma) { if (!ma.maengel) ma.maengel = []; ma.maengel.push(entry); }
+  save(); renderBaustatus();
+  toast('Mangel gespeichert', text, '🔴');
+}
+function bsDelMangel(bauId, idx) {
+  const bau = state.baustellen.find(b => b.id === bauId);
+  if (!bau?.maengelListe) return;
+  bau.maengelListe.splice(idx, 1);
+  save(); renderBaustatus();
+}
+function bsAddNacharbeit(bauId) {
+  const bau = state.baustellen.find(b => b.id === bauId); if (!bau) return;
+  const maId = parseInt(document.getElementById('bs_naa_ma_'+bauId)?.value);
+  const std = parseFloat(document.getElementById('bs_naa_std_'+bauId)?.value) || 0;
+  const text = document.getElementById('bs_naa_text_'+bauId)?.value.trim() || '';
+  if (!maId || !std) return toast('Fehler','Monteur und Stunden ausfüllen','⚠️');
+  const ma = (state.mitarbeiter||[]).find(m => m.id === maId);
+  if (!bau.nacharbeitListe) bau.nacharbeitListe = [];
+  const entry = { maId, maName:(ma?.vorname+' '+(ma?.nachname||'')).trim(), std, text, datum:new Date().toLocaleDateString('de-CH'), bauId, bauName:bau.name };
+  bau.nacharbeitListe.push(entry);
+  if (ma) { if (!ma.nacharbeit) ma.nacharbeit = []; ma.nacharbeit.push(entry); }
+  save(); renderBaustatus();
+  toast('Nacharbeit gespeichert', std+'h', '⏱');
+}
+function bsDelNacharbeit(bauId, idx) {
+  const bau = state.baustellen.find(b => b.id === bauId);
+  if (!bau?.nacharbeitListe) return;
+  bau.nacharbeitListe.splice(idx, 1);
+  save(); renderBaustatus();
+}
+
+function bsTaskToggleFertig(bauId, taskId) {
+  const bau = state.baustellen.find(b => b.id === bauId);
+  const task = (bau?.tasks||[]).find(t => t.id === taskId);
+  if (!task) return;
+  // Nur Chef-Monteur darf Positionen abschliessen
+  const istChef = bau.chefMonteurId === currentLoginUser?.id;
+  if (!istChef) return toast('Keine Berechtigung', 'Nur Chef-Monteur darf Positionen abschliessen', '⛔');
+  task.fertig = !task.fertig;
+  save();
+  renderBaustatus();
+  toast(task.fertig ? 'Position abgeschlossen' : 'Position wieder offen', task.name, task.fertig ? '✅' : '↩');
+}
+
+function bsSaveLeistung(bauId) {
+  const bau = state.baustellen.find(b => b.id === bauId);
+  if (!bau) return;
+  const m = parseInt(document.getElementById('bs_maengel_'+bauId)?.value) || 0;
+  const n = parseFloat(document.getElementById('bs_nacharbeit_'+bauId)?.value) || 0;
+  const notiz = document.getElementById('bs_chefnotiz_'+bauId)?.value || '';
+  bau.maengel = m;
+  bau.nacharbeitStunden = n;
+  bau.chefNotiz = notiz;
+  // Historie führen
+  if (!bau.leistungHistorie) bau.leistungHistorie = [];
+  const heute = new Date().toLocaleDateString('de-CH');
+  const letzter = bau.leistungHistorie[bau.leistungHistorie.length-1];
+  if (!letzter || letzter.datum !== heute) {
+    bau.leistungHistorie.push({ datum: heute, maengel: m, nacharbeit: n, notiz });
+  } else {
+    letzter.maengel = m; letzter.nacharbeit = n; letzter.notiz = notiz;
+  }
+  save();
+}
+
+function bsBuchenEigene(bauId, taskId) {
+  const bau = state.baustellen.find(b => b.id === bauId);
+  const task = (bau.tasks||[]).find(t => t.id === taskId);
+  const hEl = document.getElementById('bsh_'+bauId+'_'+taskId);
+  const h = parseFloat(hEl.value);
+  if (!h || h <= 0) return;
+  const ma = currentLoginUser;
+  const maName = ma.vorname + ' ' + (ma.nachname||'');
+  if (!task.monteurHours) task.monteurHours = {};
+  task.monteurHours[maName] = (task.monteurHours[maName]||0) + h;
+  save();
+  renderBaustatus();
+  toast('Gespeichert', h+'h auf "'+task.name+'" gebucht', '✅');
+}
+
+function bsDeleteEigeneStunden(bauId, taskId) {
+  const bau = state.baustellen.find(b => b.id === bauId);
+  const task = (bau.tasks||[]).find(t => t.id === taskId);
+  const ma = currentLoginUser;
+  const maName = ma.vorname + ' ' + (ma.nachname||'');
+  if (!task?.monteurHours?.[maName]) return;
+  const stunden = task.monteurHours[maName];
+  if (!confirm('Deine '+stunden+'h auf "'+task.name+'" löschen?')) return;
+  delete task.monteurHours[maName];
+  save();
+  renderBaustatus();
+  toast('Gelöscht', stunden+'h entfernt', '🗑');
+}
+
+function bsAddTaskPrompt(bauId) {
+  const bau = state.baustellen.find(b => b.id === bauId);
+  if (!bau) return;
+  const istChef = bau.chefMonteurId === currentLoginUser?.id;
+  if (!istChef) return toast('Keine Berechtigung','Nur Chef-Monteur darf Tasks hinzufügen','⛔');
+  const input = prompt('Neue Task(s) — Format: Name, Soll-Stunden\nMehrere: eine pro Zeile\n\nBeispiel:\nKüche, 40\nBad, 15');
+  if (!input) return;
+  if (!bau.tasks) bau.tasks = [];
+  input.split('\n').forEach(line => {
+    const parts = line.split(',');
+    if (parts.length < 2) return;
+    const name = parts[0].trim(), hours = parseFloat(parts[1].trim());
+    if (!name || !hours) return;
+    bau.tasks.push({id:'t'+Date.now()+Math.floor(Math.random()*1000), name, hours, monteurHours:{}, kwHours:{}, fertig:false});
+  });
+  save();
+  renderBaustatus();
+}
+
+// ════════════════════════════════════════════════════════
+// WOCHENPLAN
+// ════════════════════════════════════════════════════════
+function wpNavi(delta) { wpBaseMonday = addDays(wpBaseMonday, delta); renderWochenplan(); }
+function wpHeute() { wpBaseMonday = getMonday(new Date()); renderWochenplan(); }
+
+function renderWochenplan() {
+  const ma = currentLoginUser;
+  const monday = wpBaseMonday;
+  const sunday = addDays(monday, 6);
+  document.getElementById('wp-subtitle').textContent =
+    monday.toLocaleDateString('de-CH',{day:'2-digit',month:'2-digit'}) + ' – ' + sunday.toLocaleDateString('de-CH',{day:'2-digit',month:'2-digit',year:'numeric'});
+
+  const heute = fmtDate(new Date());
+  const tageNamen = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
+  const meinFzg = getMaFahrzeug(ma);
+
+  let html = '';
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(monday, i);
+    const ds = fmtDate(d);
+    const eintrag = state.plan?.[ds]?.['ma'+ma.id+'_'+ds];
+    const statusEintrag = state.plan?.[ds]?.['status_ma'+ma.id];
+    const isToday = ds === heute;
+    let content = '<span style="color:var(--muted)">– frei –</span>';
+    let teamHtml = '';
+    let fzgHtml = '';
+
+    if (statusEintrag) {
+      content = `<span style="color:${statusEintrag.farbeHex||'var(--accent)'}">${statusEintrag.status}</span>`;
+    } else if (eintrag) {
+      const bs = (state.baustellen||[]).find(b => String(b.id) === String(eintrag.bsId));
+      content =`<span style="color:${eintrag.farbeHex||'var(--accent2)'}">${bs?.name || '(Baustelle gelöscht)'}</span>`;
+      if (bs?.startzeit) content += ` <span style="font-size:11px;color:var(--muted)">· ab ${bs.startzeit}</span>`;
+
+      // Team: alle anderen Monteure die am selben Tag auf derselben Baustelle eingeteilt sind
+      if (bs) {
+        const tagPlan = state.plan?.[ds] || {};
+        const kollegen = Object.values(tagPlan)
+          .filter(e => String(e.bsId) === String(bs.id) && e.maId !== ma.id)
+          .map(e => (state.mitarbeiter||[]).find(m => m.id === e.maId))
+          .filter(Boolean);
+        if (kollegen.length) {
+          teamHtml = `<div style="font-size:11px;color:var(--muted);margin-top:4px">👥 Mit: ${kollegen.map(k=>k.vorname).join(', ')}</div>`;
+        }
+      }
+    }
+
+    // Fahrzeug-Block: Fahrzeugname + Service/Reparatur-Warnung
+    if (meinFzg) {
+      let warnHtml = '';
+      const todayMs = new Date(d).setHours(0,0,0,0);
+      let minDiff = null, minDesc = '';
+      (meinFzg.service||[]).forEach(s => {
+        const dateStr = s.reminderDate || s.datum;
+        if (!dateStr) return;
+        const entryMs = new Date(dateStr).setHours(0,0,0,0);
+        const diff = Math.round((entryMs - todayMs) / (1000*60*60*24));
+        if (diff < 0 || diff > 30) return;
+        if (minDiff === null || diff < minDiff) { minDiff = diff; minDesc = s.beschreibung || s.typ || 'Service'; }
+      });
+      if (minDiff !== null) {
+        const col = minDiff <= 3 ? 'var(--red)' : 'var(--accent)';
+        const icon = minDiff <= 3 ? '⚠️' : '🔧';
+        warnHtml = ` <span style="font-size:11px;color:${col};font-weight:700">${icon} ${minDesc} in ${minDiff===0?'heute':minDiff+'d'}</span>`;
+      }
+      fzgHtml = `<div style="font-size:11px;color:var(--muted);margin-top:2px">🚐 ${meinFzg.name}${warnHtml}</div>`;
+    }
+
+    let bsId = null;
+    if (eintrag) {
+      const bs = (state.baustellen||[]).find(b => String(b.id) === String(eintrag.bsId));
+      if (bs) bsId = bs.id;
+    }
+    const clickAttr = bsId ? `onclick="wpZeigeBaustelle(${bsId})" style="cursor:pointer"` : '';
+
+    html += `<div class="wp-day ${isToday?'today':''}" ${clickAttr}>
+      <div class="wp-day-label">${tageNamen[i]} ${d.toLocaleDateString('de-CH',{day:'2-digit',month:'2-digit'})}${isToday?' · HEUTE':''}</div>
+      <div class="wp-day-content">${content}${bsId ? ' <span style="font-size:11px;color:var(--accent2)">→ Details</span>' : ''}</div>
+      ${teamHtml}
+      ${fzgHtml}
+    </div>`;
+  }
+  document.getElementById('wp-content').innerHTML = html;
+}
+
+// ── Baustellen-Detail anzeigen (vom Wochenplan aus angeklickt) ──
+function wpZeigeBaustelle(bauId) {
+  const bau = (state.baustellen||[]).find(b => b.id === bauId);
+  if (!bau) return;
+  const ma = currentLoginUser;
+  const meinName = (ma.vorname+' '+(ma.nachname||'')).trim();
+  const istChef = bau.chefMonteurId === ma.id;
+
+  const tasks = bau.tasks || [];
+  const soll = tasks.reduce((s,t)=>s+(t.hours||0),0);
+  const ist = tasks.reduce((s,t)=>s+Object.values(t.monteurHours||{}).reduce((a,b)=>a+b,0),0);
+  const pct = soll>0 ? Math.round((ist/soll)*100) : 0;
+  const montageInfo = [bau.montageArt, bau.montageDetail].filter(Boolean).join(' – ');
+
+  // Team: alle Monteure, die irgendwann im Wochenplan dieser Baustelle zugewiesen sind
+  const teamIds = new Set();
+  Object.values(state.plan||{}).forEach(tag => Object.values(tag||{}).forEach(e => { if (e.bsId === bau.id) teamIds.add(e.maId); }));
+  const team = [...teamIds].map(id => (state.mitarbeiter||[]).find(m => m.id === id)).filter(Boolean);
+
+  const taskRows = tasks.map(t => {
+    const tIst = Object.values(t.monteurHours||{}).reduce((a,b)=>a+b,0);
+    return `<div class="task-row">
+      <div>${t.fertig?'✓ ':''}${t.name}</div>
+      <div style="font-size:11px;color:var(--muted)">${tIst.toFixed(1)}h / ${t.hours.toFixed(1)}h</div>
+    </div>`;
+  }).join('');
+
+  let html = `
+    <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;margin-bottom:4px">
+      <h1 style="font-size:18px;margin:0">🏗️ ${bau.name}</h1>
+      ${istChef ? '<span style="font-size:10px;font-weight:700;color:var(--accent);background:rgba(232,184,75,.12);padding:2px 8px;border-radius:10px;white-space:nowrap">👷 Chef</span>' : ''}
+    </div>
+    <p class="subtitle" style="margin-bottom:14px">${bau.kunde||''}</p>
+
+    <div class="card">
+      ${bau.adresse ? `<div style="margin-bottom:8px"><div style="font-size:11px;color:var(--muted)">📍 Adresse</div><div style="font-size:13px">${bau.adresse}</div></div>` : ''}
+      ${montageInfo ? `<div style="margin-bottom:8px"><div style="font-size:11px;color:var(--muted)">🔧 Art der Montage</div><div style="font-size:13px">${montageInfo}</div></div>` : ''}
+      <div style="display:flex;gap:16px;flex-wrap:wrap">
+        ${bau.von ? `<div><div style="font-size:11px;color:var(--muted)">📅 Zeitraum</div><div style="font-size:13px">${bau.von} – ${bau.bis||'?'}</div></div>` : ''}
+        ${bau.startzeit ? `<div><div style="font-size:11px;color:var(--muted)">⏰ Startzeit</div><div style="font-size:13px">${bau.startzeit}</div></div>` : ''}
+      </div>
+    </div>
+
+    ${(bau.apName || bau.apTel || bau.apEmail) ? `<div class="card">
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px">👤 Ansprechperson</div>
+      ${bau.apName ? `<div style="font-size:13px;font-weight:600">${bau.apName}</div>` : ''}
+      ${bau.apTel ? `<div style="font-size:13px"><a href="tel:${bau.apTel}" style="color:var(--accent2);text-decoration:none">📞 ${bau.apTel}</a></div>` : ''}
+      ${bau.apEmail ? `<div style="font-size:13px"><a href="mailto:${bau.apEmail}" style="color:var(--accent2);text-decoration:none">✉️ ${bau.apEmail}</a></div>` : ''}
+    </div>` : ''}
+
+    ${team.length ? `<div class="card">
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px">👥 Team</div>
+      <div style="font-size:13px">${team.map(m => m.vorname+' '+(m.nachname||'') + (m.id===bau.chefMonteurId?' 👷':'')).join(', ')}</div>
+    </div>` : ''}
+
+    ${tasks.length ? `<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <div style="font-size:11px;color:var(--muted)">📋 Positionen</div>
+        <div style="font-size:11px;color:var(--muted)">${ist.toFixed(1)}h / ${soll.toFixed(1)}h (${pct}%)</div>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${Math.min(pct,100)}%;background:${ist>soll?'var(--red)':'var(--accent2)'}"></div></div>
+      ${taskRows}
+    </div>` : ''}
+
+    ${bau.notiz ? `<div class="card">
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px">📝 Notiz</div>
+      <div style="font-size:13px;white-space:pre-line">${bau.notiz}</div>
+    </div>` : ''}
+
+    <button class="btn btn-block" style="margin-top:8px" onclick="renderWochenplan()">← Zurück zum Wochenplan</button>
+  `;
+  document.getElementById('wp-content').innerHTML = html;
+}
+
+// ════════════════════════════════════════════════════════
+// MELDUNGEN
+// ════════════════════════════════════════════════════════
+// ── ARBEITSRAPPORTE UND BAUSTELLENMELDUNGEN ──
+// Fehlende Angaben werden nie geraten. Vor dem Senden steht eine Vorschau mit ausdruecklicher Bestaetigung.
+const MELDUNG_ARTEN = { mangel: 'Mangel', nacharbeit: 'Nacharbeit', material: 'Material', fortschritt: 'Fortschritt', information: 'Information' };
+const MELDUNG_STATUS = { eingereicht: '📨 Eingereicht', in_bearbeitung: '🛠️ In Bearbeitung', quittiert: '✅ Ausführung quittiert', abgeschlossen: '🏁 Vom Büro abgeschlossen' };
+
+// Monteur quittiert die Ausfuehrung. Der erwartete Status wird mitgesendet: ein veralteter Stand wird abgewiesen.
+async function meldungQuittieren(id) {
+  const m = (state.meineMeldungen || []).find(x => String(x.id) === String(id));
+  if (!m || !m.quittierbar) return toast('Nicht möglich', 'Diese Meldung kann nicht quittiert werden', '⚠️');
+  const key = 'quitt:' + id;
+  try {
+    await MonteurApi.post('/app/monteur/meldung/' + encodeURIComponent(String(id)) + '/quittieren', { expectedStatus: m.status, requestId: requestIdFor(key) });
+    delete bestellRequestIds[key];
+    toast('Quittiert', 'Das Büro prüft und schließt ab', '✅');
+  } catch (e) {
+    if (e.code === 'already_quittiert') toast('Bereits quittiert', 'Diese Meldung wurde schon quittiert', 'ℹ️');
+    else if (e.code === 'status_conflict') toast('Geändert', 'Die Meldung wurde inzwischen verändert. Liste wird aktualisiert.', '⚠️');
+    else toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+  }
+  await loadMonteurData().catch(() => {});
+  renderMeldungen();
+}
+
+let rapportSendeStand = null; // { inhalt, requestId } der aktuellen Vorschau
+
+function rapportFormular() {
+  const v = id => (document.getElementById(id)?.value ?? '').trim();
+  const pauseRoh = v('rp-pause');
+  const pause = pauseRoh === '' ? null : Number(pauseRoh);
+  const f = {
+    siteId: v('rp-site') || null,
+    siteName: (document.getElementById('rp-site')?.selectedOptions[0]?.textContent || '').trim(),
+    rapportDate: v('rp-datum') || null,
+    timeStart: v('rp-start') || null,
+    timeEnd: v('rp-ende') || null,
+    breakMinutes: pause,
+    workPerformed: v('rp-arbeit') || null,
+    materialUsed: v('rp-material'),
+    issues: v('rp-probleme'),
+    extraWork: v('rp-extra'),
+    notes: v('rp-notiz')
+  };
+  const fehlend = [];
+  if (!f.siteId) fehlend.push('Baustelle');
+  if (!f.rapportDate) fehlend.push('Datum');
+  if (!f.timeStart) fehlend.push('Arbeitsbeginn');
+  if (!f.timeEnd) fehlend.push('Arbeitsende');
+  if (f.breakMinutes === null || !Number.isInteger(f.breakMinutes)) fehlend.push('Pause');
+  if (!f.workPerformed) fehlend.push('ausgeführte Arbeiten');
+  f.fehlend = fehlend;
+  f.stunden = null;
+  if (!fehlend.length && f.timeEnd > f.timeStart) {
+    const [h1, m1] = f.timeStart.split(':').map(Number);
+    const [h2, m2] = f.timeEnd.split(':').map(Number);
+    const netto = (h2 * 60 + m2) - (h1 * 60 + m1) - f.breakMinutes;
+    if (netto > 0) f.stunden = Math.round(netto / 6) / 10;
+  }
+  return f;
+}
+
+function rapportInhaltSchluessel(f) {
+  return JSON.stringify([f.siteId, f.rapportDate, f.timeStart, f.timeEnd, f.breakMinutes, f.workPerformed, f.materialUsed, f.issues, f.extraWork, f.notes]);
+}
+
+function rapportVorschau() {
+  const f = rapportFormular();
+  if (f.fehlend.length) return toast('Fehlende Angaben', f.fehlend.join(', '), '⚠️');
+  if (f.timeEnd <= f.timeStart) return toast('Fehler', 'Arbeitsende muss nach dem Arbeitsbeginn liegen', '⚠️');
+  if (f.breakMinutes < 0 || f.breakMinutes > 600) return toast('Fehler', 'Pause muss zwischen 0 und 600 Minuten liegen', '⚠️');
+  const inhalt = rapportInhaltSchluessel(f);
+  // Gleicher Inhalt behaelt die Anfrage-ID (Wiederholen ist sicher), geaenderter Inhalt bekommt eine neue.
+  if (!rapportSendeStand || rapportSendeStand.inhalt !== inhalt) rapportSendeStand = { inhalt, requestId: MonteurApi.newRequestId() };
+  const zeile = (k, v) => `<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted)">${k}</span><span style="text-align:right">${escapeHtml(v)}</span></div>`;
+  document.getElementById('wz-modal-title').textContent = '📝 Rapport prüfen';
+  document.getElementById('wz-modal-content').innerHTML = `
+    ${zeile('Baustelle', f.siteName)}
+    ${zeile('Datum', f.rapportDate)}
+    ${zeile('Arbeitsbeginn', f.timeStart)}
+    ${zeile('Arbeitsende', f.timeEnd)}
+    ${zeile('Pause', f.breakMinutes + ' min')}
+    ${zeile('Arbeitszeit', f.stunden !== null ? f.stunden.toFixed(1).replace('.', ',') + ' h' : '–')}
+    ${zeile('Ausgeführte Arbeiten', f.workPerformed)}
+    ${f.materialUsed ? zeile('Material', f.materialUsed) : ''}
+    ${f.issues ? zeile('Probleme / Mängel', f.issues) : ''}
+    ${f.extraWork ? zeile('Extraarbeiten', f.extraWork) : ''}
+    ${f.notes ? zeile('Notizen', f.notes) : ''}
+    <p style="font-size:12px;color:var(--muted);margin-top:10px">Nach dem Senden ist der Rapport gespeichert und für das Büro sichtbar.</p>`;
+  const confirmBtn = document.getElementById('wz-modal-confirm');
+  confirmBtn.textContent = 'Bestätigen und senden';
+  confirmBtn.onclick = () => rapportSenden(f);
+  document.getElementById('wz-modal').classList.add('open');
+}
+
+async function rapportSenden(f) {
+  const confirmBtn = document.getElementById('wz-modal-confirm');
+  if (confirmBtn.disabled) return;
+  confirmBtn.disabled = true;
+  const { siteName, fehlend, stunden, ...daten } = f;
+  // Ohne aktuelle Vorschau gibt es nichts zu senden (veralteter Bestaetigen-Knopf).
+  if (!rapportSendeStand) return;
+  try {
+    await MonteurApi.post('/app/monteur/rapport', { ...daten, confirmation: true, requestId: rapportSendeStand.requestId });
+    rapportSendeStand = null;
+    confirmBtn.onclick = null;
+    closeWzModal();
+    ['rp-site', 'rp-start', 'rp-ende', 'rp-pause', 'rp-arbeit', 'rp-material', 'rp-probleme', 'rp-extra', 'rp-notiz'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    await loadMonteurData();
+    renderMeldungen();
+    toast('Rapport gespeichert', siteName || '', '📝');
+  } catch (e) {
+    // Anfrage-ID bleibt erhalten: ein erneutes Bestaetigen sendet denselben Rapport.
+    closeWzModal();
+    toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+  } finally {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Bestätigen';
+  }
+}
+
+function meldungFormular() {
+  const v = id => (document.getElementById(id)?.value ?? '').trim();
+  return { siteId: v('bm-site') || null, art: v('bm-art') || null, message: v('bm-text') };
+}
+
+async function meldungSenden() {
+  const f = meldungFormular();
+  if (!f.siteId) return toast('Fehlende Angaben', 'Baustelle', '⚠️');
+  if (!f.art || !MELDUNG_ARTEN[f.art]) return toast('Fehlende Angaben', 'Art der Meldung', '⚠️');
+  if (f.message.length < 5) return toast('Fehlende Angaben', 'Beschreibung (mind. 5 Zeichen)', '⚠️');
+  const key = 'meld:' + f.siteId + ':' + f.art + ':' + f.message;
+  try {
+    await MonteurApi.post('/app/monteur/meldung', { siteId: f.siteId, type: f.art, message: f.message, requestId: requestIdFor(key) });
+    delete bestellRequestIds[key];
+    document.getElementById('bm-text').value = '';
+    await loadMonteurData();
+    renderMeldungen();
+    toast('Meldung gespeichert', MELDUNG_ARTEN[f.art], '🔧');
+  } catch (e) {
+    toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+  }
+}
+
+function renderMeldungen() {
+  const el = document.getElementById('meldungen-liste');
+  if (!el) return;
+  const sites = state.baustellen || [];
+  const siteOpts = sites.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+  const artOpts = Object.entries(MELDUNG_ARTEN).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  const heute = fmtDate(new Date());
+  const rapporte = (state.meineRapporte || []).slice().sort((a, b) => String(b.rapportDate).localeCompare(String(a.rapportDate)));
+  const meldungen = (state.meineMeldungen || []).slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  el.innerHTML = `
+    <div class="card">
+      <div style="font-weight:700;font-size:14px;margin-bottom:10px">📝 Arbeitsrapport</div>
+      <label>Baustelle *</label>
+      <select id="rp-site"><option value="">– wählen –</option>${siteOpts}</select>
+      <label>Datum *</label>
+      <input type="date" id="rp-datum" value="${heute}">
+      <div style="display:flex;gap:8px">
+        <div style="flex:1"><label>Arbeitsbeginn *</label><input type="time" id="rp-start"></div>
+        <div style="flex:1"><label>Arbeitsende *</label><input type="time" id="rp-ende"></div>
+      </div>
+      <label>Pause (Minuten) *</label>
+      <input type="number" id="rp-pause" min="0" max="600" step="1" inputmode="numeric">
+      <label>Ausgeführte Arbeiten *</label>
+      <textarea id="rp-arbeit" rows="3" placeholder="Was wurde gemacht?"></textarea>
+      <label>Material verwendet (optional)</label>
+      <input type="text" id="rp-material">
+      <label>Probleme / Mängel (optional)</label>
+      <input type="text" id="rp-probleme">
+      <label>Extraarbeiten (optional)</label>
+      <input type="text" id="rp-extra">
+      <label>Notizen (optional)</label>
+      <input type="text" id="rp-notiz">
+      <button class="btn btn-primary btn-block" onclick="rapportVorschau()">Vorschau anzeigen</button>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13px;margin-bottom:8px">Meine Rapporte</div>
+      ${rapporte.length ? rapporte.map(r => `
+        <div class="wz-item">
+          <div style="flex:1;min-width:160px">
+            <div class="wz-name">${escapeHtml(r.siteName || '')} · ${escapeHtml(r.rapportDate)}</div>
+            <div class="wz-meta">${escapeHtml(r.timeStart)}–${escapeHtml(r.timeEnd)} · Pause ${escapeHtml(r.breakMinutes)} min${r.totalHours != null ? ' · ' + escapeHtml(String(r.totalHours).replace('.', ',')) + ' h' : ''}</div>
+            <div class="wz-meta">${escapeHtml(r.workPerformed || '')}</div>
+          </div>
+          <span class="badge badge-blue">📨 Eingereicht</span>
+        </div>`).join('') : '<div style="color:var(--muted);font-size:13px">Noch keine Rapporte eingereicht</div>'}
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13px;margin-bottom:10px">🔧 Baustellenmeldung</div>
+      <label>Baustelle *</label>
+      <select id="bm-site"><option value="">– wählen –</option>${siteOpts}</select>
+      <label>Art *</label>
+      <select id="bm-art">${artOpts}</select>
+      <label>Beschreibung *</label>
+      <textarea id="bm-text" rows="3" placeholder="Was ist festgestellt worden?"></textarea>
+      <button class="btn btn-block" onclick="meldungSenden()">Meldung senden</button>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13px;margin-bottom:8px">Meine Baustellenmeldungen</div>
+      ${meldungen.length ? meldungen.map(m => `
+        <div class="wz-item">
+          <div style="flex:1;min-width:160px">
+            <div class="wz-name">${escapeHtml(MELDUNG_ARTEN[m.type] || m.type)} · ${escapeHtml(m.siteName || '')}</div>
+            <div class="wz-meta">${escapeHtml(String(m.datum || '').slice(0, 10))} · ${escapeHtml(m.message || '')}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+            <span class="badge badge-blue">${MELDUNG_STATUS[m.status] || escapeHtml(m.status)}</span>
+            ${m.quittierbar ? `<button class="btn btn-primary btn-sm" onclick='meldungQuittieren(${JSON.stringify(String(m.id))})'>✓ Ausführung quittieren</button>` : ''}
+          </div>
+        </div>`).join('') : '<div style="color:var(--muted);font-size:13px">Noch keine Meldungen erfasst</div>'}
+    </div>
+    <div class="card" style="font-size:12px;color:var(--muted)">
+      Nachrichten aus dem Büro werden in dieser Ansicht noch nicht angezeigt.
+    </div>`;
+}
+function updateVerrechnungReminder() {
+  const banner = document.getElementById('verrechnung-reminder');
+  const textEl = document.getElementById('verrechnung-reminder-text');
+  if (!banner || !currentLoginUser) return;
+
+  const ma = currentLoginUser;
+  const meinFzg = getMaFahrzeug(ma);
+  if (!meinFzg && !ma.id) { banner.style.display = 'none'; return; }
+
+  // Bestellungen des Monteurs finden
+  const meineOrders = (state.orders||[]).filter(o =>
+    (meinFzg && (o.fahrzeug===meinFzg.name || o.fahrzeugId===meinFzg.id)) || o.maId===ma.id
+  );
+  if (!meineOrders.length) { banner.style.display = 'none'; return; }
+
+  const jahrFilter = new Date().getFullYear().toString();
+  if (!state.verrechnungen) state.verrechnungen = {};
+  if (!state.verrechnungsPos) state.verrechnungsPos = {};
+  const fzgKey = meinFzg ? meinFzg.name : ('ma_' + ma.id);
+  const vKey = (art) => fzgKey + '||' + art + '||' + jahrFilter;
+  const pk = fzgKey + '||' + jahrFilter + '||pos';
+
+  // Offene Artikel summieren — nur gelieferte zählen
+  const itemMap = {};
+  meineOrders.forEach(o => {
+    (o.items||[]).forEach(i => {
+      const istGeliefert = o.status === 'geliefert' || i.geliefert === true;
+      if (!istGeliefert) return;
+      if (!itemMap[i.name]) itemMap[i.name] = { menge:0, einheit:i.einheit||'Stk' };
+      itemMap[i.name].menge += i.menge;
+    });
+  });
+  let offeneArtikel = 0, totalBestellt = 0;
+  if (!state.retouren) state.retouren = {};
+  Object.entries(itemMap).forEach(([name, info]) => {
+    const verr = parseFloat(state.verrechnungen[vKey(name)])||0;
+    const retour = state.retouren[vKey(name)] || 0;
+    const offen = Math.max(0, info.menge - verr - retour);
+    totalBestellt += info.menge;
+    offeneArtikel += offen;
+  });
+  const offeneFreie = (state.verrechnungsPos[pk]||[]).filter(p => !p.status || p.status==='offen').length;
+  const total = offeneArtikel + offeneFreie;
+
+  if (total === 0) {
+    banner.style.display = 'none';
+    document.querySelectorAll('.page').forEach(p => p.style.paddingTop = '');
+  } else {
+    banner.style.display = 'block';
+    document.querySelectorAll('.page').forEach(p => p.style.paddingTop = '56px');
+    let txt = [];
+    if (offeneArtikel > 0) txt.push(offeneArtikel + ' Artikel-Einheiten nicht verrechnet');
+    if (offeneFreie > 0) txt.push(offeneFreie + ' freie Position(en) offen');
+    textEl.textContent = txt.join(' · ') + ' → Kontrolle öffnen';
+  }
+}
+
+// Read-only Kontroll-Ansicht für den Monteur selbst — zeigt was bereits verrechnet wurde
+// (gleiche state.verrechnungen-Daten wie in der Admin-Ansicht, hier nur zur Einsicht).
+function renderMonteurKontrolle() {
+  const el = document.getElementById('best-tab-jahresbericht');
+  if (!el || !currentLoginUser) return;
+  const ma = currentLoginUser;
+  const meinFzg = getMaFahrzeug(ma);
+  const jahrFilter = new Date().getFullYear().toString();
+  if (!state.verrechnungen) state.verrechnungen = {};
+  if (!state.verrechnungsPos) state.verrechnungsPos = {};
+  const fzgKey = meinFzg ? meinFzg.name : ('ma_' + ma.id);
+  const fzgLabel = meinFzg ? meinFzg.name : '(kein Fahrzeug)';
+  const vKey = (art) => fzgKey + '||' + art + '||' + jahrFilter;
+  const pk = fzgKey + '||' + jahrFilter + '||pos';
+
+  const meineOrders = (state.orders||[]).filter(o => {
+    if (!o.datum || !o.datum.includes(jahrFilter)) return false;
+    return (meinFzg && (o.fahrzeug===meinFzg.name || o.fahrzeugId===meinFzg.id)) || o.maId===ma.id;
+  });
+
+  if (!meineOrders.length) { el.innerHTML = '<div class="empty">Keine Bestellungen im ' + jahrFilter + '</div>'; return; }
+
+  const itemMap = {};
+  meineOrders.forEach(o => (o.items||[]).forEach(i => {
+    const istGeliefert = o.status === 'geliefert' || i.geliefert === true;
+    if (!istGeliefert) return;
+    if (!itemMap[i.name]) itemMap[i.name] = { menge: 0, einheit: i.einheit||'Stk' };
+    itemMap[i.name].menge += i.menge;
+  }));
+
+  let totalOffenChf = 0;
+  if (!state.retouren) state.retouren = {};
+  const rows = Object.entries(itemMap).sort((a,b) => b[1].menge - a[1].menge).map(([name, info]) => {
+    const key = vKey(name);
+    const verr = state.verrechnungen[key] ?? 0;
+    const verrEinheit = state.verrechnungen[key+'||einheit'] ?? info.einheit;
+    const retour = state.retouren[key] || 0;
+    const offen = Math.max(0, info.menge - verr - retour);
+    const abgehakt = !!state.verrechnungen[key+'||done'];
+    const artikelObj = (state.artikel||[]).find(a => a.name === name);
+    const preisHtml = artikelObj?.preis ? `<div style="font-size:10px;color:var(--accent2)">à CHF ${artikelObj.preis.toFixed(artikelObj.preis<1?4:2)}/${info.einheit}</div>` : `<div style="font-size:10px;color:var(--muted)">kein Preis hinterlegt</div>`;
+    const retourHtml = retour > 0 ? `<div style="font-size:10px;color:var(--muted)">${retour} ${info.einheit} zurückgebucht</div>` : '';
+    const offenChf = (artikelObj?.preis && offen > 0 && !abgehakt) ? offen * artikelObj.preis : 0;
+    if (offenChf) totalOffenChf += offenChf;
+    const zeigOffen = offen > 0 && !abgehakt;
+    return `<tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:6px 4px">${name}${preisHtml}${retourHtml}</td>
+      <td style="padding:6px 4px;text-align:right;font-weight:700">${info.menge} ${info.einheit}</td>
+      <td style="padding:6px 4px;text-align:right;color:var(--green)">${verr>0 ? verr+' '+verrEinheit : '–'}</td>
+      <td style="padding:6px 4px;text-align:right;font-weight:700;color:${zeigOffen?'var(--red)':'var(--green)'}">${zeigOffen ? offen+' '+info.einheit : '✅'}</td>
+      <td style="padding:6px 4px;text-align:right;font-weight:700;color:${zeigOffen?'var(--red)':'var(--muted)'}">${zeigOffen && offenChf ? 'CHF '+offenChf.toFixed(2) : (zeigOffen ? '–' : '')}</td>
+    </tr>`;
+  }).join('');
+
+  const freiePos = state.verrechnungsPos[pk] || [];
+  const freiePosRows = freiePos.map(p => `
+    <tr style="border-bottom:1px solid var(--border);background:rgba(75,159,232,.04)">
+      <td style="padding:6px 4px" colspan="3">${p.beschrieb||'(ohne Beschrieb)'}</td>
+      <td style="padding:6px 4px;text-align:right" colspan="2">${p.status==='verrechnet' ? '✅ Verrechnet' : '⏳ Offen'}</td>
+    </tr>`).join('');
+
+  el.innerHTML = `<div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px">
+      <div style="font-weight:700">${fzgLabel} · ${jahrFilter}</div>
+      ${totalOffenChf > 0 ? `<div style="font-size:13px;font-weight:700;color:var(--red)">Noch nicht verrechnet: CHF ${totalOffenChf.toFixed(2)}</div>` : ''}
+    </div>
+    <table style="width:100%;font-size:12px;border-collapse:collapse">
+      <thead><tr style="color:var(--muted);font-size:10px;text-transform:uppercase">
+        <th style="text-align:left;padding:4px">Artikel</th>
+        <th style="text-align:right;padding:4px">Bestellt</th>
+        <th style="text-align:right;padding:4px">Verrechnet</th>
+        <th style="text-align:right;padding:4px">Offen</th>
+        <th style="text-align:right;padding:4px">Offen CHF</th>
+      </tr></thead>
+      <tbody>${rows}${freiePosRows}</tbody>
+    </table>
+  </div>`;
+}
+
+function updateMeldungenBadge() {
+  if (!currentLoginUser) return;
+  const n = (state.monteurMeldungen||[]).filter(m => !m.quittiert && m.maId === currentLoginUser.id).length;
+  const b = document.getElementById('nav-meldungen-badge');
+  if (b) { b.textContent = n; b.classList.toggle('hidden', n===0); }
+}
+
+// ════════════════════════════════════════════════════════
+// MEIN PROFIL
+// ════════════════════════════════════════════════════════
+// ── ARBEITSLEISTUNG ──
+// Eigene Arbeitsstunden erfassen und anzeigen. Keine Preise, Saetze oder Rechnungsfelder.
+function renderArbeitCard() {
+  const liste = (state.meineArbeit || []).slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  const heute = fmtDate(new Date());
+  const stundenOptionen = [];
+  for (let v = 0.25; v <= 16; v += 0.25) stundenOptionen.push(`<option value="${v}"${v === 8 ? ' selected' : ''}>${v.toFixed(2).replace('.', ',')} h</option>`);
+  return `
+    <div class="card">
+      <div style="font-weight:700;font-size:14px;margin-bottom:10px">⏱ Arbeitsleistung erfassen</div>
+      <label>Datum</label>
+      <input type="date" id="arb-datum" value="${heute}">
+      <label>Stunden</label>
+      <select id="arb-stunden">${stundenOptionen.join('')}</select>
+      <label>Tätigkeit *</label>
+      <input type="text" id="arb-taetigkeit" placeholder="z.B. Montage Fenster, Demontage">
+      <button class="btn btn-primary btn-block" onclick="submitArbeitsleistung()">Erfassen</button>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:14px;margin-bottom:10px">Meine Leistungshistorie</div>
+      ${liste.length ? liste.map(a => `
+        <div class="wz-item">
+          <div style="flex:1;min-width:160px">
+            <div class="wz-name">${escapeHtml(a.taetigkeit)}</div>
+            <div class="wz-meta">${escapeHtml(a.datum)} · ${escapeHtml(String(a.stunden).replace('.', ','))} h${a.siteName ? ' · ' + escapeHtml(a.siteName) : ''}</div>
+          </div>
+        </div>`).join('') : '<div style="color:var(--muted);font-size:13px">Noch keine Arbeitsleistung erfasst.</div>'}
+    </div>`;
+}
+
+async function submitArbeitsleistung() {
+  const datum = document.getElementById('arb-datum')?.value || '';
+  const stunden = Number(document.getElementById('arb-stunden')?.value);
+  const taetigkeit = (document.getElementById('arb-taetigkeit')?.value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) return toast('Fehler', 'Bitte ein gültiges Datum wählen', '⚠️');
+  if (taetigkeit.length < 3) return toast('Fehler', 'Bitte die Tätigkeit beschreiben (mind. 3 Zeichen)', '⚠️');
+  const heuteEintrag = state.plan?.[datum]?.['ma' + currentLoginUser.id + '_' + datum];
+  const key = 'arb:' + datum + ':' + stunden + ':' + taetigkeit;
+  try {
+    await MonteurApi.post('/app/monteur/arbeitsleistung', {
+      datum, stunden, taetigkeit, siteId: heuteEintrag ? heuteEintrag.bsId : undefined, requestId: requestIdFor(key)
+    });
+    delete bestellRequestIds[key];
+    document.getElementById('arb-taetigkeit').value = '';
+    await loadMonteurData();
+    renderProfil();
+    toast('Erfasst', stunden.toFixed(2).replace('.', ',') + ' h', '⏱');
+  } catch (e) {
+    toast('Fehler', MonteurApi.messageFor(e), '⚠️');
+  }
+}
+
+function renderProfil() {
+  const el = document.getElementById('profil-content');
+  const ma = currentLoginUser;
+  const meinFzg = getMaFahrzeug(ma);
+  const meineOrders = (state.orders||[]).filter(o =>
+    (meinFzg && (o.fahrzeug===meinFzg.name || o.fahrzeugId===meinFzg.id)) || o.maId===ma.id
+  ).sort((a,b) => (b.datum||'').localeCompare(a.datum||''));
+
+  // Bewertungen: liegen global pro Mitarbeiter (m.bewertungen), nicht pro Baustelle
+  const bew = ma.bewertungen || {};
+  const eintraege = bew.eintraege || [];
+  const bsKriterien = [
+    {key:'sauberkeit', label:'Sauberkeit'},
+    {key:'qualitaet', label:'Qualität'},
+    {key:'eigeninitiative', label:'Eigeninitiative'},
+    {key:'dokumentation', label:'Dokumentation'},
+    {key:'rueckmeldung', label:'Rückmeldung'},
+  ];
+
+  let html = '';
+  html += `<div class="card">
+    <div style="font-weight:700;font-size:14px;margin-bottom:10px">⭐ Meine Bewertungen</div>`;
+  if (!eintraege.length) {
+    html += '<div style="color:var(--muted);font-size:12px">Bewertungen werden im Büro geführt und hier nicht angezeigt.</div>';
+  } else {
+    html += '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px">';
+    bsKriterien.forEach(kr => {
+      const avg = bew[kr.key];
+      const col = !avg ? 'var(--muted)' : avg>=4 ? 'var(--green)' : avg>=3 ? 'var(--accent)' : 'var(--red)';
+      html += `<div style="text-align:center;min-width:64px">
+        <div style="font-size:20px;font-weight:700;color:${col}">${avg||'–'}</div>
+        <div style="font-size:9px;color:var(--muted)">${kr.label}</div>
+      </div>`;
+    });
+    html += '</div>';
+    eintraege.slice().reverse().slice(0,5).forEach(e => {
+      const stars = bsKriterien.map(kr => e[kr.key] ? `${kr.label}: ${e[kr.key]}★` : null).filter(Boolean).join(' · ');
+      html += `<div style="font-size:12px;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--muted);font-size:10px">${e.datum||''}${e.bauName?' · '+e.bauName:''}${e.bewerterName?' · von '+e.bewerterName:''}</span><br>
+        <span class="stars">${stars}</span>
+      </div>`;
+    });
+  }
+  html += '</div>';
+
+  // Chef-Monteur-Bewertungen — nur sichtbar wenn der Monteur selbst Chef-Monteur war
+  const istChefAufEinerBaustelle = (state.baustellen||[]).some(b => b.chefMonteurId === ma.id);
+  const chefBews = (istChefAufEinerBaustelle ? ma.chefBewertungen : []) || [];
+  if (chefBews.length) {
+    const chefSchnitt = ma.chefBewertungSchnitt || {};
+    const chefKrit = [
+      {key:'organisation',label:'Organisation'},
+      {key:'kommunikation',label:'Kommunikation'},
+      {key:'qualitaet_chef',label:'Qualität'},
+      {key:'reklamation',label:'Reklamationen'},
+      {key:'selbstorg',label:'Selbstorg.'}
+    ];
+    const chefVals = chefKrit.map(kr=>chefSchnitt[kr.key]||0).filter(v=>v>0);
+    const chefAvg = chefVals.length ? (chefVals.reduce((a,b)=>a+b,0)/chefVals.length).toFixed(1) : null;
+    const chefCol = !chefAvg?'var(--muted)':parseFloat(chefAvg)>=4?'var(--green)':parseFloat(chefAvg)>=3?'var(--accent)':'var(--red)';
+    html += `<div class="card">
+      <div style="font-weight:700;font-size:14px;margin-bottom:10px">👷 Als Chef-Monteur bewertet</div>
+      ${chefAvg ? `<div style="text-align:center;margin-bottom:12px">
+        <div style="font-size:28px;font-weight:700;color:${chefCol}">${chefAvg}</div>
+        <div style="font-size:11px;color:var(--muted)">Ø aus ${chefBews.length} Baustelle(n)</div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:14px">
+        ${chefKrit.map(kr => {
+          const v = chefSchnitt[kr.key];
+          const c = !v?'var(--muted)':v>=4?'var(--green)':v>=3?'var(--accent)':'var(--red)';
+          return '<div style="text-align:center;min-width:60px"><div style="font-size:16px;font-weight:700;color:'+c+'">'+(v||'–')+'</div><div style="font-size:9px;color:var(--muted)">'+kr.label+'</div></div>';
+        }).join('')}
+      </div>` : ''}
+      ${chefBews.slice().reverse().slice(0,5).map(e => {
+        const kStr = chefKrit.map(kr=>e[kr.key]?kr.label.charAt(0)+':'+e[kr.key]+'★':null).filter(Boolean).join(' · ');
+        return '<div style="font-size:12px;padding:6px 0;border-bottom:1px solid var(--border)"><div style="display:flex;justify-content:space-between;flex-wrap:wrap"><span style="font-weight:600">'+(e.bauName||'')+'</span><span style="color:var(--muted);font-size:10px">'+(e.datum||'')+'</span></div><span style="color:var(--accent);font-size:11px">'+kStr+'</span>'+(e.notiz?'<div style="color:var(--muted);font-size:10px;font-style:italic">'+e.notiz+'</div>':'')+'</div>';
+      }).join('')}
+    </div>`;
+  } // end if chefBews.length
+
+  html += `<div class="card">
+    <div style="font-weight:700;font-size:14px;margin-bottom:10px">📦 Meine Bestellungen (${meineOrders.length})</div>`;
+  if (!meineOrders.length) {
+    html += '<div style="color:var(--muted);font-size:13px">Keine Bestellungen gefunden.</div>';
+  } else {
+    meineOrders.forEach(o => {
+      const alleVerr = (o.items||[]).length && (o.items||[]).every(i=>i.verrechnet);
+      const teilVerr = (o.items||[]).some(i=>i.verrechnet) && !alleVerr;
+      const verrLabel = alleVerr ? '💰 Verrechnet' : teilVerr ? '💰 Teilweise' : '';
+      html += `<div style="padding:8px 0;border-bottom:1px solid var(--border)">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px">
+          <div style="font-weight:600;font-size:12px">${o.datum}</div>
+          <div style="display:flex;gap:6px">
+            ${verrLabel?`<span style="font-size:10px;color:${alleVerr?'var(--green)':'var(--accent)'};font-weight:700">${verrLabel}</span>`:''}
+            <span style="font-size:10px;color:${o.status==='geliefert'?'var(--green)':'var(--accent)'};font-weight:700">${o.status==='geliefert'?'✅':'⏳'}</span>
+          </div>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:3px">${(o.items||[]).map(i=>`${i.name} ×${i.menge}`).join(' · ')}</div>
+      </div>`;
+    });
+  }
+  html += '</div>';
+
+  // ── Bauleiter-Bewertungen auf meinen Baustellen ──
+  const blKrit = [
+    {key:'zusammenarbeit', label:'Zusammenarbeit'},
+    {key:'kommunikation',  label:'Kommunikation'},
+    {key:'organisation',   label:'Organisation'},
+    {key:'unterlagen',     label:'Unterlagen'},
+  ];
+  // Alle Baustellen auf denen dieser Monteur tätig war
+  const meinName = (ma.vorname+' '+(ma.nachname||'')).trim();
+  const meineBaustellen = (state.baustellen||[]).filter(bau => {
+    if (bau.chefMonteurId === ma.id) return true;
+    if ((bau.blBewertungen||[]).length === 0) return false;
+    const hatZuweisung = Object.values(state.plan||{}).some(tag =>
+      Object.values(tag||{}).some(e => e.maId === ma.id && e.bsId === bau.id)
+    );
+    const hatStunden = (bau.tasks||[]).some(t => t.monteurHours?.[meinName] > 0);
+    return hatZuweisung || hatStunden;
+  }).filter(bau => (bau.blBewertungen||[]).length > 0);
+
+  if (meineBaustellen.length) {
+    html += `<div class="card">
+      <div style="font-weight:700;font-size:14px;margin-bottom:12px">🏗️ Bauleiter-Bewertungen meiner Baustellen</div>`;
+
+    meineBaustellen.forEach(bau => {
+      const bews = bau.blBewertungen || [];
+      const schnitt = {};
+      blKrit.forEach(kr => {
+        const vals = bews.map(b=>b[kr.key]||0).filter(v=>v>0);
+        schnitt[kr.key] = vals.length ? (vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1) : null;
+      });
+      const allVals = Object.values(schnitt).filter(Boolean).map(Number);
+      const avg = allVals.length ? (allVals.reduce((a,b)=>a+b,0)/allVals.length).toFixed(1) : null;
+      const avgCol = !avg?'var(--muted)':parseFloat(avg)>=4?'var(--green)':parseFloat(avg)>=3?'var(--accent)':'var(--red)';
+
+      html += `<div style="margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--border)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <div style="font-weight:600;font-size:13px">🏗️ ${bau.name}</div>
+          ${avg ? `<span style="font-size:16px;font-weight:700;color:${avgCol}">Ø ${avg}</span>` : ''}
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+          ${blKrit.map(kr => {
+            const v = schnitt[kr.key];
+            const c = !v?'var(--muted)':parseFloat(v)>=4?'var(--green)':parseFloat(v)>=3?'var(--accent)':'var(--red)';
+            return `<div style="text-align:center;min-width:58px">
+              <div style="font-size:14px;font-weight:700;color:${c}">${v||'–'}</div>
+              <div style="font-size:9px;color:var(--muted)">${kr.label}</div>
+            </div>`;
+          }).join('')}
+        </div>
+        ${bews.slice().reverse().slice(0,3).map(b => {
+          const kStr = blKrit.map(kr=>b[kr.key]?`${kr.key.charAt(0).toUpperCase()}:${b[kr.key]}★`:null).filter(Boolean).join(' · ');
+          return `<div style="font-size:11px;color:var(--muted);padding:3px 0">${b.datum||''} · ${kStr}${b.notiz?' · <em>'+b.notiz+'</em>':''}</div>`;
+        }).join('')}
+      </div>`;
+    });
+
+    html += '</div>';
+  }
+
+  html += renderArbeitCard();
+  el.innerHTML = html;
+}
+
+</script>
+<script src="monteur-montage.js"></script>
+<script src="monteur-assistant.js"></script>
+<script src="monteur-documents.js"></script>
+</body>
+</html>

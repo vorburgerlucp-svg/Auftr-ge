@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wochenplan Pilot</title>
+<style>
+  :root { --bg:#f6f7f9; --text:#1d2330; --muted:#667085; --line:#d0d5dd; --warn:#c0392b; --we:#eef0f4; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#15181f; --text:#e6e8ee; --muted:#9aa3b2; --line:#303746; --warn:#ff8a80; --we:#1d2230; } }
+  :root[data-theme="dark"] { --bg:#15181f; --text:#e6e8ee; --muted:#9aa3b2; --line:#303746; --warn:#ff8a80; --we:#1d2230; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--text); font:13px/1.35 system-ui, sans-serif; }
+  .bar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-bottom:12px; }
+  #wp-meldung { color:var(--muted); }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; min-width:720px; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; font-size:12px; vertical-align:top; }
+  th { background:var(--we); font-weight:600; }
+  th.we, td.we { background:var(--we); }
+  td.name { font-weight:600; white-space:nowrap; min-width:120px; }
+  td.warn { color:var(--warn); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <label>Datenexport (JSON) <input id="wp-datei" type="file" accept="application/json,.json"></label>
+  <label>Kalenderwoche ab <input id="wp-datum" type="date"></label>
+  <span id="wp-meldung">Bitte einen Datenexport (JSON) laden.</span>
+</div>
+<div id="wp-raster" class="wrap"></div>
+<script type="module" src="pilot-wochenplan.mjs"></script>
+</body>
+</html>
