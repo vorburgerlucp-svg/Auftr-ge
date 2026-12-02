@@ -3357,8 +3357,61 @@ function vacationPlanAudit(state,before,by,timestamp){
 // END VACATION PLAN AUDIT
 let saveKette = Promise.resolve();
 // Ein Speichervorgang (läuft seriell hinter save()): frischer lokaler Schnappschuss → Transaktion mit Merge.
+// Planänderungen gehen vor dem Bestandsschreiben über den geschützten Planungsweg. Abgelehnte Einsätze werden
+// gesichert, der Serverstand der betroffenen Tage übernommen. Bei Netzfehler bleibt der Entwurf in der Warteschlange.
+async function planungSpeichernVorab() {
+  // Ohne bekannten Planstand (Basis fehlt) werden keine Planänderungen gesendet: sonst gälte jeder Einsatz des
+  // veralteten Tabs als neue Änderung und würde einen entfernten Einsatz wiederherstellen.
+  if (!syncBase || syncBase.plan === undefined) return { ok: true, angewendet: [], abgelehnt: [], ohneBasis: true };
+  if (!state.plan) state.plan = {};
+  const basis = syncBase.plan || {};
+  const diff = planDifferenz(basis, state.plan || {});
+  if (!diff.length) { planWarteschlangeLeeren(); return { ok: true, angewendet: [], abgelehnt: [] }; }
+  const r = await planDifferenzAnwenden(diff);
+  // Nur Übertragungsfehler bleiben als Warteschlange erhalten. Abgelehnte oder nicht berechtigte Änderungen werden gesichert.
+  const netz = (r.abgelehnt || []).every(a => a.grund === 'network' || a.grund === 'nicht_gesendet');
+  if (!r.ok && netz) { planWarteschlangeSetzen(diff); return { ok: false, netz: true, angewendet: [], abgelehnt: r.abgelehnt || [] }; }
+  planWarteschlangeLeeren();
+  const ausstehend = {};
+  for (const a of (r.abgelehnt || [])) { (ausstehend[a.date] = ausstehend[a.date] || {})[a.key] = a.value; }
+  if (Object.keys(ausstehend).length) planAusstehendSichern(ausstehend, 'konflikt');
+  for (const [d, tag] of Object.entries(r.planTage || {})) {
+    state.plan[d] = syncKopie(tag);
+    if (syncBase) { syncBase.plan = syncBase.plan || {}; syncBase.plan[d] = syncKopie(tag); }
+  }
+  return r;
+}
+
+// Bestand über den Worker (Büro-Sitzung ohne Firebase-Zugriff). Plan und Planänderungen sind nie Teil des Bestands.
+async function officeBestandTransaktion(doVerify) {
+  const vorab = await planungSpeichernVorab();
+  if (vorab.netz) return { ok: false, verified: false, grund: 'planung_nicht_gesendet', konflikte: [], teilweise: false, error: new Error('Planänderung nicht übertragen – in der Warteschlange gesichert') };
+  const neu = stripLargeData(state); delete neu._ts; delete neu.plan; delete neu.planAenderungen;
+  // base ist die Versionsmarke des zuletzt übernommenen Bestands (Server prüft Gleichheit mit dem aktuellen Stand).
+  // Der Planungsweg erhöht die Versionsmarke des Bestands. Nach angewendeten Planänderungen die aktuelle Marke lesen.
+  let base = Number((syncBase && syncBase._ts) || 0);
+  if (vorab.angewendet && vorab.angewendet.length) {
+    try { const g = await bzCall('GET', '/app/office/bestand'); base = Number((g && g.stand && g.stand._ts) || base); } catch (_) { /* Schreibversuch scheitert dann sicher mit Versionskonflikt */ }
+  }
+  let res;
+  try { res = await bzCall('POST', '/app/office/bestand', { neu, base }); }
+  catch (e) { return { ok: false, error: e, grund: (e && e.code) || 'nicht_gesendet', konflikte: [], teilweise: false }; }
+  const stand = res && res.stand;
+  if (!stand) return { ok: false, grund: 'keine_antwort', konflikte: [], teilweise: false };
+  for (const k of Object.keys(stand)) { if (k === 'plan' || k === 'planAenderungen' || k === '_ts') continue; state[k] = syncKopie(stand[k]); }
+  if (stand._ts) state._ts = stand._ts;
+  syncBase = syncKopie(Object.assign({}, stand, { plan: syncKopie(state.plan || {}) }));
+  return { ok: true, verified: !!doVerify, nachgeaendert: false, gemerged: false, konflikte: [], teilweise: false };
+}
+
 async function syncMergeSpeichern(doVerify) {
+  if (!dbRef && bzSession && bzSession.token) return officeBestandTransaktion(doVerify);
+  const vorab = await planungSpeichernVorab();
+  // Netzfehler bei der Planung: nichts wird zentral bestätigt; der Entwurf bleibt lokal in der Warteschlange.
+  if (vorab.netz) return { ok: false, verified: false, grund: 'planung_nicht_gesendet', konflikte: [], teilweise: false, error: new Error('Planänderung nicht übertragen – in der Warteschlange gesichert') };
   const lokal = stripLargeData(state); const lokalTs = lokal._ts; delete lokal._ts;
+  // Planänderungen laufen über den Planungsweg, nicht über die Bestandstransaktion.
+  lokal.plan = syncKopie((syncBase && syncBase.plan) || {});
   let letzte = null;
   const updater = current => {
     if (current === null || current === undefined) {                  // Server leer (oder Cache leer → Firebase wiederholt bei Abweichung)
@@ -3426,7 +3479,8 @@ function save(opts) {
   lagertoolKeinCache( slimJson);
   saveDocsToIDB(state);
   // Firebase: Merge-Transaktion (siehe oben), seriell – jeder Lauf nimmt den dann aktuellen lokalen Stand.
-  if (dbRef && hasReceivedFirebaseSync) {
+  const workerModus = !dbRef && !!(bzSession && bzSession.token);
+  if ((dbRef || workerModus) && hasReceivedFirebaseSync) {
     try {
       suppressListener = true;
       const p = saveKette.then(() => syncMergeSpeichern(doVerify))
