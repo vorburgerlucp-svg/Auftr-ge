@@ -2884,7 +2884,7 @@ errEl.textContent = 'Bitte Name und PIN (4 bis 12 Ziffern) eingeben';
       bzPinWechsel();
       return;
     }
-    if (!res.ok || !data || !data.firebaseToken || !data.officeSession) {
+    if (!res.ok || !data || !data.officeSession) {
       throw new Error(res.status === 0 ? 'netz' : 'abgelehnt');
     }
     r = data;
@@ -2903,7 +2903,27 @@ errEl.textContent = 'Bitte Name und PIN (4 bis 12 Ziffern) eingeben';
   officeWartetAufSync = String(r.employeeId);
   officeSyncGeneration = bzGeneration;
   document.getElementById('login-pin').value = '';
-  officeFirebaseAnmelden(r.firebaseToken);
+  officeWorkerLaden(bzGeneration);
+}
+
+// Bestand der Büroansicht über den geprüften Worker-Endpunkt (GET /app/office/bestand). Kein Firebase-Zugriff.
+// Der Worker liefert bereits bereinigte Daten: ohne PINs, PIN-Hashes und Anmeldedaten.
+async function officeWorkerLaden(generation) {
+  try {
+    const res = await bzCall('GET', '/app/office/bestand');
+    if (generation !== bzGeneration || !bzSession) return;
+    const stand = res && res.stand;
+    if (!stand || typeof stand !== 'object') throw new Error('kein_stand');
+    for (const k of Object.keys(stand)) state[k] = syncKopie(stand[k]);
+    state._ts = stand._ts || state._ts;
+    syncBase = syncKopie(stand);
+    firebaseReady = true;
+    markFirebaseSynced();
+  } catch (e) {
+    if (generation !== bzGeneration) return;
+    console.error('[Büro] Bestand nicht ladbar');
+    officeAnmeldungFehlgeschlagen('Daten konnten nicht geladen werden. Bitte erneut anmelden.');
+  }
 }
 
 // Firebase ausschliesslich mit dem Custom-Token. Keine anonyme Anmeldung.
@@ -13020,7 +13040,8 @@ if (state.config.adminPw) { const el = document.getElementById('cfg-admin-pw'); 
 window.addEventListener('load', function() {
   const istLokal = ['127.0.0.1', 'localhost'].includes(location.hostname);
   const istProduktion = location.hostname === 'vorburgerlucp-svg.github.io';
-  if (!istLokal && !istProduktion) return;
+  // Produktion: kein Firebase-Zugriff aus der Oberfläche. Bestand kommt ausschließlich über den Worker.
+  if (!istLokal) return;
   const FB_URL    = istLokal ? 'https://demo-lagertool-default-rtdb.firebaseio.com' : 'https://wochenplanung-6b50a-default-rtdb.europe-west1.firebasedatabase.app';
   const FB_KEY    = istLokal ? 'demo-local-key' : 'AIzaSyBwCjK7nzs8BV3GyFTouVFK16aUWGTntu4';
   const FB_PID    = istLokal ? 'demo-lagertool' : 'wochenplanung-6b50a';
