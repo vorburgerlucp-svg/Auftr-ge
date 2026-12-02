@@ -494,7 +494,7 @@
       </div>
       <div style="margin-bottom:14px;">
         <label style="font-size:12px;color:var(--muted,#8a8f98);display:block;margin-bottom:4px;">PIN eingeben</label>
-        <input type="password" id="login-pin" maxlength="4" inputmode="numeric" style="width:100%;padding:10px;font-size:20px;text-align:center;letter-spacing:8px;" placeholder="••••">
+        <input type="password" id="login-pin" maxlength="12" inputmode="numeric" style="width:100%;padding:10px;font-size:20px;text-align:center;letter-spacing:8px;" placeholder="••••">
       </div>
       <div id="login-error" style="color:#dc2626;font-size:12px;margin-bottom:10px;display:none;"></div>
       <button class="btn btn-primary" style="width:100%;padding:10px;font-size:14px;" onclick="doLogin()">Login</button>
@@ -2856,8 +2856,8 @@ async function doLogin() {
   const name = (document.getElementById('login-name')?.value || '').trim();
   const pin = (document.getElementById('login-pin')?.value || '').trim();
   errEl.style.display = 'none';
-  if (!name || !/^\d{4}$/.test(pin)) {
-    errEl.textContent = 'Bitte Name und 4-stelligen PIN eingeben';
+  if (!name || !/^\d{4,12}$/.test(pin)) {
+errEl.textContent = 'Bitte Name und PIN (4 bis 12 Ziffern) eingeben';
     errEl.style.display = 'block';
     return;
   }
@@ -3825,7 +3825,7 @@ async function bzAnmelden(source = 'meldungen') {
   const suffix = source === 'rapporte' ? '-rapport' : '';
   const name = (document.getElementById('bz' + suffix + '-login-name')?.value || '').trim();
   const pin = document.getElementById('bz' + suffix + '-login-pin')?.value || '';
-  if (!name || !/^\d{4}$/.test(pin)) { bzMeldung = 'Bitte Name und 4-stelligen PIN eingeben.'; return bzRender(); }
+  if (!name || !/^\d{4}$/.test(pin)) { bzMeldung = 'Bitte Name und PIN (4 bis 12 Ziffern) eingeben.'; return bzRender(); }
   try {
     const r = await bzCall('POST', '/app/office/anmelden', { name, pin });
     bzSession = { token: r.officeSession, name };
