@@ -172,9 +172,32 @@
       global.setTimeout(()=>URL.revokeObjectURL(url),120000);
     }catch(e){if(generation===epoch)failure(e);}
   }
+  // Telefonnummern im Antworttext anklickbar machen. Nur Ziffernfolgen mit mindestens neun Ziffern gelten als Nummer, Datumsangaben nicht.
+  // Liefert null, wenn der Text keine Telefonnummer enthält. Dann bleibt die Antwort reiner Text.
+  function replyNode(text){
+    const str=String(text||'');
+    const kandidat=/\+?\d[\d\s().\/-]{6,}\d/g;
+    const treffer=[];
+    let m;
+    while((m=kandidat.exec(str))){if(m[0].replace(/\D/g,'').length>=9)treffer.push(m);}
+    if(!treffer.length)return null;
+    const frag=document.createDocumentFragment();
+    let last=0;
+    for(const t of treffer){
+      const roh=t[0],ziffern=roh.replace(/\D/g,'');
+      if(t.index>last)frag.append(document.createTextNode(str.slice(last,t.index)));
+      const link=el('a',roh);link.href='tel:'+(roh.trim().startsWith('+')?'+':'')+ziffern;
+      frag.append(link);last=t.index+roh.length;
+    }
+    if(last<str.length)frag.append(document.createTextNode(str.slice(last)));
+    return frag;
+  }
   function render(data){
     global.MonteurMontage?.reset();
-    result.replaceChildren(el('p',data.reply||''));
+    const antwort=el('p',data.reply||'');
+    const verlinkt=replyNode(data.reply);
+    if(verlinkt)antwort.replaceChildren(verlinkt);
+    result.replaceChildren(antwort);
     if(data.kind==='montage'||data.kind==='montage_choices'){global.MonteurMontage?.render(data,result);return;}
     if(data.kind==='assignments')for(const a of data.assignments){
       const card=el('article');card.append(el('h3',a.siteName||'Baustelle'));
