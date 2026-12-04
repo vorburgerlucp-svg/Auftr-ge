@@ -66,7 +66,7 @@ async function bzCall(method,path,body,{binary=false}={}){
   return data;
 }
 function bzAbmelden(){
-  bzGeneration++;window.PilotDocuments?.resetSession();window.PilotPin?.close();bzSession=null;bzDaten={meldungen:[],rapporte:[]};
+  bzGeneration++;window.PilotDocuments?.resetSession();window.PilotPin?.close();bzSession=null;bzDaten={meldungen:[],rapporte:[],unlesbar:0};
   bzRapportSiteId='all';bzRapportAutorId='all';bzMeldung=null;bzRenderRapporte();
 }
 function bzPinWechsel(){
@@ -85,7 +85,7 @@ async function bzLaden(){
   if(!bzSession){bzRenderRapporte();return;}
   const generation=bzGeneration;
   try{const data=await bzCall('GET','/app/admin/rapporte');if(generation!==bzGeneration||!bzSession)return;
-    bzDaten.rapporte=data.rapporte||[];bzMeldung=null;bzRenderRapporte();
+    bzDaten.rapporte=data.rapporte||[];bzDaten.unlesbar=Number(data.unlesbar)||0;bzMeldung=null;bzRenderRapporte();
   }catch(e){if(e.code==='session_changed')return;bzMeldung=e.status===401?'Büro-Sitzung beendet. Bitte erneut anmelden.':'Keine Verbindung. Bitte erneut versuchen.';bzRenderRapporte();}
 }
 window.setInterval(()=>{if(bzSession)bzLaden();},60000);

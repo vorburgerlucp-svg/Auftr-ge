@@ -70,3 +70,34 @@ test('Rapportdaten sind HTML-escaped und ohne Büroanmeldung nicht sichtbar',()=
   assert.match(view,/&lt;script&gt;/);
   assert.doesNotMatch(render(injected,{session:false}),/rapport_abcd0001/);
 });
+
+test('Hinweis bei nicht lesbaren Rapporten; gültige Rapporte bleiben vollständig sichtbar', () => {
+  const ctx = (unlesbar) => {
+    const el = { innerHTML: '' };
+    const c = vm.createContext({
+      document: { getElementById: id => id === 'bz-rapporte-section' ? el : null },
+      bzSession: { name: 'Büro Test' }, bzDaten: { rapporte: samples, unlesbar }, bzMeldung: null,
+      bzRapportSiteId: 'all', bzRapportAutorId: 'all', state: { baustellen: [] },
+      bzName: id => 'Mitarbeiter ' + id, bzEsc: esc, Date
+    });
+    vm.runInContext(code + '\nbzRenderRapporte();', c);
+    return el.innerHTML;
+  };
+  const mit = ctx(2);
+  assert.match(mit, /2 Rapport\(e\) konnten nicht gelesen werden/);
+  assert.match(mit, /Patrick Härter/);
+  assert.match(mit, /Test Monteur/);
+  assert.doesNotMatch(ctx(0), /konnten nicht gelesen werden/);
+});
+
+test('Rapport ohne Baustellen-ID erzeugt keinen Filter-Eintrag „undefined“', () => {
+  const el = { innerHTML: '' };
+  const c = vm.createContext({
+    document: { getElementById: id => id === 'bz-rapporte-section' ? el : null },
+    bzSession: { name: 'Büro Test' }, bzDaten: { rapporte: [{ id: 'x', autorId: 'm1', datum: '2026-11-01' }], unlesbar: 0 }, bzMeldung: null,
+    bzRapportSiteId: 'all', bzRapportAutorId: 'all', state: { baustellen: [] },
+    bzName: id => 'Mitarbeiter ' + id, bzEsc: esc, Date
+  });
+  vm.runInContext(code + '\nbzRenderRapporte();', c);
+  assert.doesNotMatch(el.innerHTML, />undefined</);
+});

@@ -23,7 +23,7 @@ function bzRenderRapporte() {
   const baustellen = state.baustellen || [];
   // Alte Rapporte bleiben auch sichtbar, wenn die Baustelle nicht mehr im Stamm geführt wird.
   const sites = new Map(baustellen.map(b => [String(b.id), String(b.name || b.id)]));
-  for (const r of rapporte) if (!sites.has(String(r.siteId))) sites.set(String(r.siteId), String(r.siteName || r.siteId));
+  for (const r of rapporte) if (r.siteId != null && !sites.has(String(r.siteId))) sites.set(String(r.siteId), String(r.siteName || r.siteId));
   const siteOptions = [...sites.entries()].sort((a,b) => a[1].localeCompare(b[1], 'de'))
     .map(([id,name]) => `<option value="${bzEsc(id)}"${bzRapportSiteId === id ? ' selected' : ''}>${bzEsc(name)}</option>`).join('');
   const people = new Map();
@@ -57,6 +57,7 @@ function bzRenderRapporte() {
         </select>
       </label>
     </div>
+    ${Number(bzDaten.unlesbar) > 0 ? `<div role="status" style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px">Hinweis: ${Number(bzDaten.unlesbar)} Rapport(e) konnten nicht gelesen werden und fehlen in dieser Liste. Die übrigen Rapporte sind vollständig sichtbar. Bitte an die Administration melden.</div>` : ""}
     <div style="font-weight:700;font-size:14px;margin-bottom:10px">Eingereichte Rapporte (${selection.length})</div>
     ${selection.length ? selection.map(r => `
       <article style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
