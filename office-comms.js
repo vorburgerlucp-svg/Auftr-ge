@@ -75,6 +75,11 @@ function render(){
         const approve=btn('Ferien genehmigen',()=>decideVacation(item,'BESTÄTIGT',reason.value));approve.disabled=conflicts.length>0;
         details.append(btn('Planung erneut prüfen',()=>load(false)),approve,btn('Ferien ablehnen',()=>decideVacation(item,'ABGELEHNT',reason.value)));
       }else details.append(row('Begründung',item.reason));
+      if(item.stornoAngefragt){
+        details.append(row('Stornierungsanfrage',item.stornoAngefragt.at+' · Mitarbeiter-ID '+item.stornoAngefragt.by));
+        const sreason=field(details,'Begründung (optional)','textarea');sreason.maxLength=1500;
+        details.append(btn('Stornierung genehmigen',()=>decideStorno(item,'STORNIERT',sreason.value)),btn('Stornierung ablehnen',()=>decideStorno(item,'STORNO_ABGELEHNT',sreason.value)));
+      }
       root.append(card);continue;
     }
     if(item.kind==='document_upload'&&item.attachment){
@@ -121,6 +126,19 @@ function render(){
       }
     }));
     root.append(card);
+  }
+}
+async function decideStorno(item,decision,reason){
+  const version=viewVersion,session=bzSession;
+  try{
+    await bzCall('POST','/app/admin/ferien/'+encodeURIComponent(item.id)+'/storno-entscheidung',{decision,reason});
+    if(version!==viewVersion||session!==bzSession||!active())return;
+    if(typeof toast==='function')toast('Ferienstornierung',decision==='STORNIERT'?'Storniert; Ferien aus dem Plan entfernt.':'Abgelehnt; Antrag bleibt bestätigt.','✅');
+    await load(false);
+  }catch(e){
+    if(version!==viewVersion||session!==bzSession||!active())return;
+    if(typeof toast==='function')toast('Nicht gespeichert','Keine bestätigte Speicherung. Bitte aktualisieren und prüfen.','⚠️');
+    await load(false);
   }
 }
 async function decideVacation(item,decision,reason){

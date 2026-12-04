@@ -228,9 +228,27 @@
       line(result,'Rapport-ID',data.reportId);
     }
   }
+  // Stornierungsanfrage in zwei Schritten: anfragen, dann bestätigen. Der Antrag bleibt bis zur Büro-Entscheidung bestätigt.
+  function stornoBox(r){
+    const box=el('div');
+    const start=()=>{
+      box.replaceChildren(el('p','Ferien vom '+r.from+' bis '+r.to+' stornieren? Das Büro entscheidet darüber.'));
+      box.append(button('Ja, Stornierung anfragen',async()=>{
+        try{await global.MonteurApi.post('/app/monteur/ferien/'+encodeURIComponent(r.id)+'/stornierung',{confirmation:true,requestId:global.MonteurApi.newRequestId()});
+          box.replaceChildren(el('p','Stornierung angefragt. Das Büro entscheidet.'));}
+        catch(e){box.replaceChildren(el('p','Nicht gespeichert. Bitte später erneut versuchen.'),button('Erneut versuchen',start));}
+      }));
+      box.append(button('Abbrechen',()=>box.replaceChildren(button('Stornierung anfragen',start))));
+    };
+    box.append(button('Stornierung anfragen',start));
+    return box;
+  }
   function vacationList(items){
     for(const r of items){const card=el('article');card.append(el('h3','Ferien '+r.from+' bis '+r.to));
-      line(card,'Status',r.status);line(card,'Bemerkung',r.note);line(card,'Begründung',r.reason);result.append(card);}
+      line(card,'Status',r.status);line(card,'Bemerkung',r.note);line(card,'Begründung',r.reason);
+      if(r.stornoAngefragt)line(card,'Stornierung','angefragt, Büro entscheidet');
+      else if(r.status==='BESTÄTIGT')card.append(stornoBox(r));
+      result.append(card);}
     if(!items.length)result.append(el('p','Noch keine Ferienanträge.'));
   }
   function vacationForm(data){
@@ -244,7 +262,11 @@
       const payload={from:from.value,to:to.value,note:note.value,confirmation:true,requestId:global.MonteurApi.newRequestId()};
       result.replaceChildren(el('h3','Ferienantrag prüfen'));line(result,'Von',payload.from);line(result,'Bis',payload.to);line(result,'Bemerkung',payload.note);
       result.append(button('Zurück bearbeiten',()=>render({...data,from:payload.from,to:payload.to,note:payload.note,kind:'vacation_form'})));
+      const tageLang=Math.round((Date.parse(payload.to)-Date.parse(payload.from))/86400000)+1;
+      let langBestaetigt=null;
+      if(tageLang>60){langBestaetigt=el('input');langBestaetigt.type='checkbox';langBestaetigt.id='assistant-vacation-long-confirm';const lab=el('label','Ich bestätige den Zeitraum von '+tageLang+' Tagen ausdrücklich.');lab.prepend(langBestaetigt);result.append(lab);}
       result.append(button('Ferienantrag verbindlich absenden',async()=>{
+        if(langBestaetigt&&!langBestaetigt.checked){errorBox.replaceChildren(el('p','Bitte bestätige den langen Zeitraum ausdrücklich.'));return;}
         if(busy)return;const generation=epoch;setBusy(true);errorBox.replaceChildren();
         try{const saved=await global.MonteurApi.post('/app/monteur/ferien',payload);
           if(generation!==epoch)return;
