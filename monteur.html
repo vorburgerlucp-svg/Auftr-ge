@@ -151,11 +151,21 @@
   .progress-fill { height: 100%; background: var(--accent2); }
   .task-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
   .task-row:last-child { border-bottom: none; }
-  .wp-day { padding: 10px 0; border-bottom: 1px solid var(--border); }
-  .wp-day:last-child { border-bottom: none; }
-  .wp-day-label { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
-  .wp-day-content { font-size: 14px; font-weight: 600; margin-top: 4px; }
-  .wp-day.today { background: rgba(232,184,75,.06); margin: 0 -14px; padding: 10px 14px; border-radius: 8px; }
+  .wp-reihe { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 6px; }
+  .wp-cell { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 2px 8px; color: inherit; font: inherit; font-size: 11px; text-align: center; cursor: pointer; min-height: 58px; }
+  .wp-cell-kopf { color: var(--muted); font-weight: 700; line-height: 1.3; }
+  .wp-cell.wochenende .wp-cell-kopf { opacity: .7; }
+  .wp-cell.today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .wp-cell.today .wp-cell-kopf { color: var(--accent); }
+  .wp-cell.wp-auswahl { background: rgba(75,159,232,.14); }
+  .wp-cell-icon { display: block; font-size: 12px; height: 16px; }
+  .wp-bar { display: block; height: 6px; border-radius: 3px; margin: 4px 2px 0; }
+  .wp-legende { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; font-size: 12px; }
+  .wp-legende-item { display: inline-flex; align-items: center; gap: 6px; }
+  .wp-legende-chip { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+  .wp-detail-datum { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+  .wp-detail-titel { font-weight: 700; font-size: 15px; margin-top: 4px; display: flex; align-items: center; gap: 8px; }
+  .wp-detail-zeile { font-size: 13px; margin-top: 6px; }
 
   /* TOAST */
   #toast {
@@ -282,14 +292,16 @@
 <!-- PAGE: WOCHENPLAN -->
 <div id="page-wochenplan" class="page">
   <div id="assistant-inline"></div>
-  <h1>📅 Wochenplan</h1>
+  <h1>📅 Einsatzplan</h1>
   <p class="subtitle" id="wp-subtitle"></p>
-  <div style="display:flex;gap:8px;margin-bottom:14px">
-    <button class="btn btn-sm" onclick="wpHeute(-7)">Letzte KW</button>
-    <button class="btn btn-sm" onclick="wpHeute()" style="flex:1">Diese KW</button>
-    <button class="btn btn-sm" onclick="wpHeute(7)">Nächste KW</button>
+  <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center">
+    <button class="btn btn-sm" onclick="wpNavi(-7)" aria-label="Eine Woche zurück">‹</button>
+    <button class="btn btn-sm" onclick="wpHeute()" style="flex:1">Heute</button>
+    <button class="btn btn-sm" onclick="wpNavi(7)" aria-label="Eine Woche weiter">›</button>
   </div>
   <div class="card" id="wp-content"></div>
+  <div id="wp-legende" class="wp-legende"></div>
+  <div class="card" id="wp-detail" style="margin-top:12px"></div>
 </div>
 
 <!-- PAGE: MELDUNGEN -->
@@ -1498,87 +1510,68 @@ function bsAddTaskPrompt(bauId) {
 // ════════════════════════════════════════════════════════
 // WOCHENPLAN
 // ════════════════════════════════════════════════════════
-function wpNavi(delta) { wpBaseMonday = addDays(wpBaseMonday, delta); renderWochenplan(); }
-function wpHeute(offset=0) { wpBaseMonday = addDays(getMonday(new Date()),offset); renderWochenplan(); }
+let wpAuswahl = null;
+function wpNavi(delta) { wpBaseMonday = addDays(wpBaseMonday, delta); wpAuswahl = null; renderWochenplan(); }
+function wpHeute() { wpBaseMonday = getMonday(new Date()); wpAuswahl = null; renderWochenplan(); }
 
+// Zwei-Wochen-Ansicht: Darstellung aus monteur-wochenplan.js (keine KI-Aufrufe).
 function renderWochenplan() {
   const ma = currentLoginUser;
   const monday = wpBaseMonday;
-  const sunday = addDays(monday, 6);
+  const sunday = addDays(monday, 13);
   document.getElementById('wp-subtitle').textContent =
     monday.toLocaleDateString('de-CH',{day:'2-digit',month:'2-digit'}) + ' – ' + sunday.toLocaleDateString('de-CH',{day:'2-digit',month:'2-digit',year:'numeric'});
-
-  const heute = fmtDate(new Date());
-  const tageNamen = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
-  const meinFzg = getMaFahrzeug(ma);
-
-  let html = '';
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(monday, i);
-    const ds = fmtDate(d);
-    const eintrag = state.plan?.[ds]?.['ma'+ma.id+'_'+ds];
-    const statusEintrag = state.plan?.[ds]?.['status_ma'+ma.id];
-    const isToday = ds === heute;
-    let content = '<span style="color:var(--muted)">– frei –</span>';
-    let teamHtml = '';
-    let fzgHtml = '';
-
-    if (statusEintrag) {
-      content = `<span style="color:${statusEintrag.farbeHex||'var(--accent)'}">${statusEintrag.status}</span>`;
-    } else if (eintrag) {
-      const bs = (state.baustellen||[]).find(b => String(b.id) === String(eintrag.bsId));
-      content = `<span style="color:${eintrag.farbeHex||'var(--accent2)'}">${escapeHtml(bs?.name || eintrag.siteName || 'Baustelleninformationen nicht verfügbar')}</span>`;
-      if (eintrag.startzeit || bs?.startzeit) content += ` <span style="font-size:11px;color:var(--muted)">· ab ${escapeHtml(eintrag.startzeit || bs.startzeit)}</span>`;
-
-      // Team: alle anderen Monteure die am selben Tag auf derselben Baustelle eingeteilt sind
-      if (bs) {
-        const tagPlan = state.plan?.[ds] || {};
-        const kollegen = Object.values(tagPlan)
-          .filter(e => e.bsId === bs.id && e.maId !== ma.id)
-          .map(e => (state.mitarbeiter||[]).find(m => m.id === e.maId))
-          .filter(Boolean);
-        if (kollegen.length) {
-          teamHtml = `<div style="font-size:11px;color:var(--muted);margin-top:4px">👥 Mit: ${kollegen.map(k=>k.vorname).join(', ')}</div>`;
-        }
-      }
-    }
-
-    // Fahrzeug-Block: Fahrzeugname + Service/Reparatur-Warnung
-    if (meinFzg) {
-      let warnHtml = '';
-      const todayMs = new Date(d).setHours(0,0,0,0);
-      let minDiff = null, minDesc = '';
-      (meinFzg.service||[]).forEach(s => {
-        const dateStr = s.reminderDate || s.datum;
-        if (!dateStr) return;
-        const entryMs = new Date(dateStr).setHours(0,0,0,0);
-        const diff = Math.round((entryMs - todayMs) / (1000*60*60*24));
-        if (diff < 0 || diff > 30) return;
-        if (minDiff === null || diff < minDiff) { minDiff = diff; minDesc = s.beschreibung || s.typ || 'Service'; }
-      });
-      if (minDiff !== null) {
-        const col = minDiff <= 3 ? 'var(--red)' : 'var(--accent)';
-        const icon = minDiff <= 3 ? '⚠️' : '🔧';
-        warnHtml = ` <span style="font-size:11px;color:${col};font-weight:700">${icon} ${minDesc} in ${minDiff===0?'heute':minDiff+'d'}</span>`;
-      }
-      fzgHtml = `<div style="font-size:11px;color:var(--muted);margin-top:2px">🚐 ${meinFzg.name}${warnHtml}</div>`;
-    }
-
-    let bsId = null;
-    if (eintrag) {
-      const bs = (state.baustellen||[]).find(b => String(b.id) === String(eintrag.bsId));
-      if (bs) bsId = bs.id;
-    }
-    const clickAttr = bsId ? `onclick="wpZeigeBaustelle(${bsId})" style="cursor:pointer"` : '';
-
-    html += `<div class="wp-day ${isToday?'today':''}" ${clickAttr}>
-      <div class="wp-day-label">${tageNamen[i]} ${d.toLocaleDateString('de-CH',{day:'2-digit',month:'2-digit'})}${isToday?' · HEUTE':''}</div>
-      <div class="wp-day-content">${content}${bsId ? ' <span style="font-size:11px;color:var(--accent2)">→ Details</span>' : ''}</div>
-      ${teamHtml}
-      ${fzgHtml}
-    </div>`;
+  const heuteIso = fmtDate(new Date());
+  const reihen = wpZweiWochen(monday, heuteIso);
+  const alle = reihen[0].concat(reihen[1]);
+  if (!wpAuswahl || !alle.some(t => t.ds === wpAuswahl)) {
+    wpAuswahl = (alle.find(t => t.heute) || alle[0]).ds;
   }
-  document.getElementById('wp-content').innerHTML = html;
+  document.getElementById('wp-content').innerHTML = wpRasterHtml(reihen, ma.id, state.plan, state.baustellen, wpAuswahl);
+  document.getElementById('wp-legende').innerHTML = wpLegendeHtml(wpLegende(reihen, ma.id, state.plan, state.baustellen));
+  document.getElementById('wp-detail').innerHTML = wpDetailHtml(wpAuswahl, ma);
+}
+
+// Tagesdetails beim Antippen eines Tages.
+function wpTagDetail(ds) {
+  wpAuswahl = ds;
+  renderWochenplan();
+}
+
+function wpDetailHtml(ds, ma) {
+  const d = new Date(ds + 'T00:00:00');
+  const m = wpTagModell(state.plan, ma.id, ds, state.baustellen);
+  let zeilen = '';
+  if (m.typ === 'baustelle') {
+    zeilen += '<div class="wp-detail-titel"><span class="wp-legende-chip" style="background:' + m.farbe + '"></span>' + escapeHtml(m.titel) + '</div>';
+    if (m.startzeit) zeilen += '<div class="wp-detail-zeile">Beginn ab ' + escapeHtml(m.startzeit) + '</div>';
+    const namen = m.kollegen.map(id => (state.mitarbeiter||[]).find(x => String(x.id) === id)).filter(Boolean).map(k => k.vorname);
+    zeilen += '<div class="wp-detail-zeile">👥 ' + (namen.length ? escapeHtml(namen.join(', ')) : 'Keine Kollegen eingeteilt') + '</div>';
+  } else if (m.typ === 'abwesenheit') {
+    zeilen += '<div class="wp-detail-titel">🌴 ' + escapeHtml(m.titel) + '</div>';
+  } else {
+    zeilen += '<div class="wp-detail-zeile" style="color:var(--muted)">Kein Einsatz eingeteilt</div>';
+  }
+  const fzg = getMaFahrzeug(ma);
+  if (fzg) {
+    zeilen += '<div class="wp-detail-zeile">🚐 ' + escapeHtml(fzg.name) + '</div>';
+    const todayMs = new Date(d).setHours(0,0,0,0);
+    let minDiff = null, minDesc = '';
+    (fzg.service||[]).forEach(s => {
+      const dateStr = s.reminderDate || s.datum;
+      if (!dateStr) return;
+      const diff = Math.round((new Date(dateStr).setHours(0,0,0,0) - todayMs) / 86400000);
+      if (diff < 0 || diff > 30) return;
+      if (minDiff === null || diff < minDiff) { minDiff = diff; minDesc = s.beschreibung || s.typ || 'Service'; }
+    });
+    if (minDiff !== null) {
+      const col = minDiff <= 3 ? 'var(--red)' : 'var(--accent)';
+      zeilen += '<div class="wp-detail-zeile" style="color:' + col + ';font-weight:700">' + (minDiff <= 3 ? '⚠️' : '🔧') + ' ' + escapeHtml(minDesc) + ' in ' + (minDiff === 0 ? 'heute' : minDiff + 'd') + '</div>';
+    }
+  }
+  const btn = m.bsId != null ? '<button class="btn btn-block" style="margin-top:8px" onclick="wpZeigeBaustelle(' + m.bsId + ')">Baustellendetails</button>' : '';
+  const titel = d.toLocaleDateString('de-CH',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'});
+  return '<div class="wp-detail-datum">' + escapeHtml(titel) + '</div>' + zeilen + btn;
 }
 
 // ── Baustellen-Detail anzeigen (vom Wochenplan aus angeklickt) ──
@@ -2239,6 +2232,7 @@ function renderProfil() {
 }
 
 </script>
+<script src="monteur-wochenplan.js?v=paket3-zwei-wochen"></script>
 <script src="monteur-montage.js"></script>
 <script src="monteur-assistant.js?v=weekly-intent-20261201"></script>
 <script src="monteur-documents.js"></script>
