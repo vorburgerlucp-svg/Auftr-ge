@@ -21,8 +21,17 @@ test('repeated Firebase updater never mutates captured local snapshot or duplica
  const copy=x=>JSON.parse(JSON.stringify(x));
  const ctx=vm.createContext({state:local,syncBase:copy(remote),currentLoginUser:{id:'o1'},stripLargeData:copy,syncKopie:copy,
   syncKanon:x=>JSON.stringify(x),syncMergeStand:(_,l)=>({merged:l,konflikte:[],geaendert:true}),syncStandUebernehmen(){},renderAll(){},console,
-  dbRef:{transaction:async updater=>{updater(JSON.stringify(remote));const last=updater(JSON.stringify(remote));attempts.push(JSON.parse(last));return {committed:true,snapshot:{val:()=>last}};}}
+  planungSpeichernVorab:async()=>({ok:true,angewendet:[],abgelehnt:[]}),
+  dbRef:{transaction:async updater=>{const first=updater(JSON.stringify(remote));attempts.push(JSON.parse(first));const last=updater(JSON.stringify(remote));attempts.push(JSON.parse(last));return {committed:true,snapshot:{val:()=>last}};}}
  });
  vm.runInContext(audit+'\n'+source,ctx);await ctx.syncMergeSpeichern(false);
- assert.equal(attempts[0].planAenderungen.length,1);assert.equal(local.planAenderungen,undefined);
+ // Seit dem Planungsweg (97a0b6d) laufen Planänderungen über planungSpeichernVorab, nicht über die Bestandstransaktion.
+ // Gültige Regel: Die Transaktion schreibt den Serverplan unverändert, lokale Planänderungen fließen nicht hinein,
+ // Wiederholungen sind identisch (kein doppeltes Journal) und der lokale Schnappschuss bleibt unverändert.
+ assert.equal(attempts.length,2);
+ assert.deepEqual(attempts[0].plan,remote.plan);
+ assert.equal(attempts[0].planAenderungen,undefined);
+ assert.deepEqual(attempts[1],attempts[0]);
+ assert.equal(local.planAenderungen,undefined);
+ assert.deepEqual(local.plan['2026-11-30'],{});
 });

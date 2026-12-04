@@ -25,7 +25,9 @@ function setup(overrides = {}) {
     saveDocsToIDB:()=>{},
     dbRef:null, hasReceivedFirebaseSync:false, pendingSaveBeforeSync:false,
     saveKette:Promise.resolve(), pendingSavePromise:null, suppressListener:false,
-    showSyncIndicator:()=>{}, setTimeout:fn=>fn(), console, ...overrides
+    showSyncIndicator:()=>{}, setTimeout:fn=>fn(), console,
+    // Kein Office-Worker-Login in diesem Test: save() prueft bzSession (Worker-Modus). null = nicht angemeldet.
+    bzSession:null, ...overrides
   });
   // Der echte Pilot deaktiviert den persistenten Gesamtzustands-Cache. Diesen
   // Sicherheitsentscheid nicht durch einen speichernden Testdouble ersetzen.
