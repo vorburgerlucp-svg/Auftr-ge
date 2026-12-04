@@ -18,7 +18,7 @@ test('no Firebase, Realtime Database or EmailJS in the monteur app', () => {
 
 test('monteur app loads only its own worker client, no other remote scripts', () => {
   const srcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(srcs, ['pilot-config.js', 'pilot-pin.js', 'monteur-api.js', 'monteur-wochenplan.js?v=paket3-zwei-wochen', 'monteur-montage.js', 'monteur-assistant.js?v=weekly-intent-20261201','monteur-documents.js']);
+  assert.deepEqual(srcs, ['pilot-config.js', 'pilot-pin.js', 'monteur-api.js', 'monteur-wochenplan.js?v=paket3-zwei-wochen', 'monteur-montage.js', 'monteur-assistant.js?v=fahrzeugservice-20261204','monteur-documents.js']);
 });
 
 test('no whole-state persistence and no PIN storage', () => {

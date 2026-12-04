@@ -217,6 +217,7 @@
       for(const l of data.lines||[])line(result,l.label,l.value);
       if(data.siteId)result.append(button('Pläne',()=>ask({tool:'site_documents',args:{siteId:data.siteId}})));
     }
+    if(data.kind==='service_entwurf')serviceEntwurf(data.entwurf||{});
     if(data.kind==='ride')for(const ride of data.carpools||[]){
       const card=el('article');card.append(el('h3',ride.siteName||'Baustelle'));
       line(card,'Mit dir zugeordnet',(ride.companions||[]).map(c=>c.name).join(', ')||'kein weiterer Monteur zugeordnet');
@@ -391,7 +392,7 @@
       ['Einsatz am Datum',()=>choosePlanDate()],['Diese Woche',()=>readPlan(...planWeek())],['Nächste Woche',()=>readPlan(...planWeek(1))],['Baustelle suchen',()=>siteSearch()],['Baustellenadresse',()=>ask({tool:'site_info',args:{focus:'address'}})],
       ['Tagesrapport',()=>ask({tool:'report_draft',args:{}})],
       ['Mangel / Problem melden',()=>requestForm('site_issue')]],
-    fahrzeuge:[['Service anfragen',()=>requestForm('vehicle_service')],
+    fahrzeuge:[['Service anfragen',()=>ask({message:'Mein Fahrzeug muss zum Service.'})],
       ['Reparatur melden',()=>requestForm('vehicle_repair')],
       ['Fahrzeug-Services',()=>fleetOverview()]],
     werkzeuge:[['Werkzeug defekt',()=>requestForm('tool_repair')],
@@ -437,6 +438,37 @@
     const label=el('label',title),select=el('select');
     for(const item of items){const opt=el('option',item.label);opt.value=String(item.id);select.append(opt);}
     label.append(select);parent.append(label);return select;
+  }
+  // Fahrzeugservice-Vorschau: Der Monteur prüft Fahrzeug, Grund und Wunschzeitraum. Erst der Knopf sendet die Anfrage.
+  function serviceEntwurf(entwurf){
+    const form=el('div');
+    const fahrzeuge=entwurf.fahrzeuge||[];
+    const label=f=>[f.name,f.kennzeichen].filter(Boolean).join(' · ');
+    let select=null;
+    if(fahrzeuge.length>1){
+      select=populate(form,fahrzeuge.map(f=>({id:f.id,label:label(f)})),'Welches Fahrzeug?');
+      if(entwurf.gewaehltesFahrzeugId)select.value=String(entwurf.gewaehltesFahrzeugId);
+    }else if(fahrzeuge.length===1)form.append(el('p','Fahrzeug: '+label(fahrzeuge[0])));
+    const grund=formField(form,'Grund oder Defekt (falls bekannt)','textarea');
+    grund.value=entwurf.vorschlag||'';
+    const wunsch=formField(form,'Wunschzeitraum für die Garage (optional)');
+    const vorschau=el('p');vorschau.id='service-vorschau';
+    const nachricht=()=>{const g=grund.value.trim()||'Service nötig.';const w=wunsch.value.trim();return w?g+'\nWunschzeitraum: '+w:g;};
+    const aktualisiere=()=>vorschau.textContent='Vorschau an das Büro: '+nachricht();
+    grund.addEventListener('input',aktualisiere);wunsch.addEventListener('input',aktualisiere);aktualisiere();
+    form.append(vorschau);
+    form.append(button('Anfrage senden',async()=>{
+      const fahrzeugId=select?select.value:String(entwurf.gewaehltesFahrzeugId||fahrzeuge[0]?.id||'');
+      if(!fahrzeugId){failure(new Error('Bitte ein Fahrzeug wählen.'));return;}
+      setBusy(true);
+      try{
+        const data=await global.MonteurApi.post('/app/monteur/requests',{requestId:global.MonteurApi.newRequestId(),kind:'vehicle_service',targetId:fahrzeugId,message:nachricht()});
+        if(!data.ok)throw Error('Anfrage nicht bestätigt');
+        await showInbox('Serviceanfrage ans Büro gesendet. Die Rückmeldung erscheint hier im Postfach.');
+      }catch(e){failure(e);}
+      finally{setBusy(false);}
+    }));
+    result.append(form);
   }
   async function requestForm(kind){
     sectionMenu.hidden=true;

@@ -9,6 +9,7 @@
 
   const ERR = {
     invalid_credentials: 'Name oder PIN ist ungültig.',
+    offene_fahrzeuganfrage: 'Für dieses Fahrzeug läuft bereits eine Serviceanfrage. Bitte auf die Rückmeldung des Büros warten.',
     locked: 'Die Anmeldung ist vorübergehend gesperrt. Bitte später erneut versuchen.',
     unauthorized: 'Die Sitzung ist abgelaufen. Bitte erneut anmelden.',
     forbidden: 'Dafür fehlt die Berechtigung.',

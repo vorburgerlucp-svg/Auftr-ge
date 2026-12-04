@@ -166,6 +166,10 @@
   .wp-detail-datum { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
   .wp-detail-titel { font-weight: 700; font-size: 15px; margin-top: 4px; display: flex; align-items: center; gap: 8px; }
   .wp-detail-zeile { font-size: 13px; margin-top: 6px; }
+  .wp-detail-zeile a { color: var(--accent2); }
+  .wp-funktionen { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .wp-funktionen .btn { flex: 1 1 auto; }
+  .sub-back { margin-bottom: 10px; }
 
   /* TOAST */
   #toast {
@@ -238,6 +242,7 @@
 
 <!-- PAGE: BESTELLUNG -->
 <div id="page-bestellung" class="page">
+  <button class="btn btn-sm sub-back" type="button" onclick="showPage('wochenplan')">← Einsatzplan</button>
   <h1>🛒 Bestellung</h1>
   <p class="subtitle">Artikel anfordern – Lager wird automatisch geprüft</p>
 
@@ -284,6 +289,7 @@
 
 <!-- PAGE: BAUSTELLEN-STATUS -->
 <div id="page-baustatus" class="page">
+  <button class="btn btn-sm sub-back" type="button" onclick="showPage('wochenplan')">← Einsatzplan</button>
   <h1>📊 Baustellen-Status</h1>
   <p class="subtitle">Deine Baustellen, Stunden erfassen</p>
   <div id="baustatus-content"></div>
@@ -291,9 +297,15 @@
 
 <!-- PAGE: WOCHENPLAN -->
 <div id="page-wochenplan" class="page">
-  <div id="assistant-inline"></div>
   <h1>📅 Einsatzplan</h1>
   <p class="subtitle" id="wp-subtitle"></p>
+  <div class="wp-funktionen">
+    <button class="btn btn-sm" onclick="showPage('baustatus')">🏗️ Baustellen</button>
+    <button class="btn btn-sm" onclick="showPage('bestellung')">🛒 Bestellen</button>
+    <button class="btn btn-sm" onclick="showPage('werkzeug')">🔨 Werkzeug</button>
+    <button class="btn btn-sm" onclick="showPage('meldungen')">🔔 Meldungen <span class="badge hidden" id="nav-meldungen-badge">0</span></button>
+    <button class="btn btn-sm" onclick="showPage('profil')">👤 Profil</button>
+  </div>
   <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center">
     <button class="btn btn-sm" onclick="wpNavi(-7)" aria-label="Eine Woche zurück">‹</button>
     <button class="btn btn-sm" onclick="wpHeute()" style="flex:1">Heute</button>
@@ -304,8 +316,15 @@
   <div class="card" id="wp-detail" style="margin-top:12px"></div>
 </div>
 
+<!-- PAGE: KI-ASSISTENT -->
+<div id="page-assistent" class="page">
+  <h1>🤖 KI-Assistent</h1>
+  <div id="assistant-inline"></div>
+</div>
+
 <!-- PAGE: MELDUNGEN -->
 <div id="page-meldungen" class="page">
+  <button class="btn btn-sm sub-back" type="button" onclick="showPage('wochenplan')">← Einsatzplan</button>
   <h1>🔔 Meldungen</h1>
   <p class="subtitle">Rapporte und Baustellenmeldungen</p>
   <div id="meldungen-liste"></div>
@@ -313,6 +332,7 @@
 
 <!-- PAGE: WERKZEUG -->
 <div id="page-werkzeug" class="page">
+  <button class="btn btn-sm sub-back" type="button" onclick="showPage('wochenplan')">← Einsatzplan</button>
   <h1>🔨 Werkzeug</h1>
   <p class="subtitle" id="wz-subtitle">Alle Werkzeuge – ausgeben, zurückgeben, Reparatur melden</p>
 
@@ -325,6 +345,7 @@
 
 <!-- PAGE: MEIN PROFIL -->
 <div id="page-profil" class="page">
+  <button class="btn btn-sm sub-back" type="button" onclick="showPage('wochenplan')">← Einsatzplan</button>
   <h1>👤 Mein Profil</h1>
   <p class="subtitle">Bewertungen, Bestellungen, Stunden</p>
   <div id="profil-content"></div>
@@ -356,24 +377,11 @@
 
 <!-- BOTTOM NAV -->
 <nav class="bottom-nav">
-  <button class="nav-item" data-page="bestellung" onclick="showPage('bestellung')">
-    <span class="ico">🛒</span><span class="lbl">Bestellung</span>
-  </button>
-  <button class="nav-item" data-page="baustatus" onclick="showPage('baustatus')">
-    <span class="ico">📊</span><span class="lbl">Baustellen</span>
-  </button>
   <button class="nav-item" data-page="wochenplan" onclick="showPage('wochenplan')">
-    <span class="ico">📅</span><span class="lbl">Assistent / Plan</span>
+    <span class="ico">📅</span><span class="lbl">Einsatzplan</span>
   </button>
-  <button class="nav-item" data-page="meldungen" onclick="showPage('meldungen')">
-    <span class="ico">🔔</span><span class="lbl">Meldungen</span>
-    <span class="badge hidden" id="nav-meldungen-badge">0</span>
-  </button>
-  <button class="nav-item" data-page="werkzeug" onclick="showPage('werkzeug')">
-    <span class="ico">🔨</span><span class="lbl">Werkzeug</span>
-  </button>
-  <button class="nav-item" data-page="profil" onclick="showPage('profil')">
-    <span class="ico">👤</span><span class="lbl">Profil</span>
+  <button class="nav-item" data-page="assistent" onclick="showPage('assistent')">
+    <span class="ico">🤖</span><span class="lbl">KI-Assistent</span>
   </button>
 </nav>
 
@@ -597,9 +605,11 @@ async function loadMonteurData() {
     if (!neu.plan[e.datum]) neu.plan[e.datum] = {};
     if(e.status){neu.plan[e.datum]['status_ma'+me.id]={maId:me.id,status:e.status,farbeHex:e.farbeHex,notiz:e.notiz||''};continue;}
     neu.plan[e.datum]['ma' + me.id + '_' + e.datum] = {
-      maId: me.id, bsId: e.siteId, siteName: e.siteName, startzeit: e.startzeit, endzeit: e.endzeit, farbeHex: farbe[String(e.siteId)] || '#8a8f98', notiz: e.notiz || ''
+      maId: me.id, bsId: e.siteId, siteName: e.siteName, startzeit: e.startzeit, endzeit: e.endzeit, farbeHex: farbe[String(e.siteId)] || '#8a8f98', notiz: e.notiz || '',
+      adresse: e.adresse || '', abfahrt: e.abfahrt || '', ansprechpartner: e.ansprechpartner || []
     };
   }
+  neu.servicetermine = Array.isArray(plan.servicetermine) ? plan.servicetermine : [];
   neu.artikel = artikel.artikel.map(a => ({ id: a.id, name: a.name, einheit: a.einheit, kat: a.kategorie, bestand: a.bestand, min: a.min }));
   neu.orders = bst.bestellungen.map(o => orderToLocal(o, me));
   // Buero-Nachrichten (alte Meldungsliste) sind hier nicht angebunden und bleiben leer.
@@ -772,7 +782,8 @@ function showPage(id, silent) {
   document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
   const pageEl = document.getElementById('page-' + id);
   if (pageEl) pageEl.classList.add('active');
-  const navBtn = document.querySelector('.nav-item[data-page="'+id+'"]');
+  const navId = ({bestellung:'wochenplan',baustatus:'wochenplan',meldungen:'wochenplan',werkzeug:'wochenplan',profil:'wochenplan'})[id] || id;
+  const navBtn = document.querySelector('.nav-item[data-page="'+navId+'"]');
   if (navBtn) navBtn.classList.add('active');
 
   if (id !== 'bestellung') document.getElementById('cart-bar').classList.remove('show');
@@ -1545,6 +1556,9 @@ function wpDetailHtml(ds, ma) {
   if (m.typ === 'baustelle') {
     zeilen += '<div class="wp-detail-titel"><span class="wp-legende-chip" style="background:' + m.farbe + '"></span>' + escapeHtml(m.titel) + '</div>';
     if (m.startzeit) zeilen += '<div class="wp-detail-zeile">Beginn ab ' + escapeHtml(m.startzeit) + '</div>';
+    if (m.abfahrt) zeilen += '<div class="wp-detail-zeile">🚐 Abfahrt ' + escapeHtml(m.abfahrt) + '</div>';
+    if (m.adresse) zeilen += '<div class="wp-detail-zeile">📍 <a href="https://www.google.com/maps/search/?api=1&amp;query=' + encodeURIComponent(m.adresse) + '" target="_blank" rel="noopener">' + escapeHtml(m.adresse) + '</a></div>';
+    zeilen += wpAnsprechpartnerHtml(m.ansprechpartner);
     const namen = m.kollegen.map(id => (state.mitarbeiter||[]).find(x => String(x.id) === id)).filter(Boolean).map(k => k.vorname);
     zeilen += '<div class="wp-detail-zeile">👥 ' + (namen.length ? escapeHtml(namen.join(', ')) : 'Keine Kollegen eingeteilt') + '</div>';
   } else if (m.typ === 'abwesenheit') {
@@ -1552,6 +1566,9 @@ function wpDetailHtml(ds, ma) {
   } else {
     zeilen += '<div class="wp-detail-zeile" style="color:var(--muted)">Kein Einsatz eingeteilt</div>';
   }
+  (state.servicetermine || []).filter(t => t.datum === ds).forEach(t => {
+    zeilen += '<div class="wp-detail-zeile" style="color:var(--accent);font-weight:700">🔧 Servicetermin ' + escapeHtml(t.fahrzeugName || '') + (t.uhrzeit ? ' · ' + escapeHtml(t.uhrzeit) : '') + (t.beschreibung ? ' – ' + escapeHtml(t.beschreibung) : '') + '</div>';
+  });
   const fzg = getMaFahrzeug(ma);
   if (fzg) {
     zeilen += '<div class="wp-detail-zeile">🚐 ' + escapeHtml(fzg.name) + '</div>';
@@ -2234,7 +2251,7 @@ function renderProfil() {
 </script>
 <script src="monteur-wochenplan.js?v=paket3-zwei-wochen"></script>
 <script src="monteur-montage.js"></script>
-<script src="monteur-assistant.js?v=weekly-intent-20261201"></script>
+<script src="monteur-assistant.js?v=fahrzeugservice-20261204"></script>
 <script src="monteur-documents.js"></script>
 </body>
 </html>

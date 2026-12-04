@@ -40,11 +40,11 @@ function wpTagModell(plan, maId, ds, baustellen) {
   const tag = (plan && plan[ds]) || {};
   const status = tag['status_ma' + maId];
   if (status) {
-    return { typ: 'abwesenheit', titel: status.status || 'Abwesenheit', farbe: status.farbeHex || WP_ABWESENHEIT_FARBE, bsId: null, startzeit: '', kollegen: [] };
+    return { typ: 'abwesenheit', titel: status.status || 'Abwesenheit', farbe: status.farbeHex || WP_ABWESENHEIT_FARBE, bsId: null, startzeit: '', kollegen: [], adresse: '', abfahrt: '', ansprechpartner: [] };
   }
   const e = tag['ma' + maId + '_' + ds];
   if (!e) {
-    return { typ: 'frei', titel: 'frei', farbe: null, bsId: null, startzeit: '', kollegen: [] };
+    return { typ: 'frei', titel: 'frei', farbe: null, bsId: null, startzeit: '', kollegen: [], adresse: '', abfahrt: '', ansprechpartner: [] };
   }
   const bs = (baustellen || []).find(b => String(b.id) === String(e.bsId));
   const kollegen = Object.values(tag)
@@ -57,6 +57,9 @@ function wpTagModell(plan, maId, ds, baustellen) {
     bsId: bs ? bs.id : null,
     startzeit: e.startzeit || (bs && bs.startzeit) || '',
     kollegen,
+    adresse: String(e.adresse || (bs && bs.adresse) || ''),
+    abfahrt: String(e.abfahrt || ''),
+    ansprechpartner: Array.isArray(e.ansprechpartner) ? e.ansprechpartner : [],
   };
 }
 
@@ -95,6 +98,21 @@ function wpRasterHtml(reihen, maId, plan, baustellen, auswahlDs) {
     }).join('');
     return `<div class="wp-reihe">${zellen}</div>`;
   }).join('');
+}
+
+// Telefonnummer als anklickbarer tel:-Link. Ohne Ziffern kein Link.
+function wpTelHtml(telefon) {
+  const roh = String(telefon || '').trim();
+  const ziffern = roh.replace(/[^+d]/g, '');
+  if (ziffern.replace(/D/g, '').length < 6) return escapeHtml(roh);
+  return '<a href="tel:' + escapeHtml(ziffern) + '">' + escapeHtml(roh) + '</a>';
+}
+
+// Ansprechpartner der Baustelle: Name, Rolle und (nur wenn freigegeben) anklickbare Telefonnummer.
+function wpAnsprechpartnerHtml(liste) {
+  if (!liste || !liste.length) return '<div class="wp-detail-zeile" style="color:var(--muted)">Kein Ansprechpartner hinterlegt</div>';
+  return liste.map(c => '<div class="wp-detail-zeile">👤 ' + escapeHtml(c.name || 'Ansprechpartner') + (c.rolle ? ' <span style="color:var(--muted)">(' + escapeHtml(c.rolle) + ')</span>' : '') +
+    (c.telefon ? ' · ' + wpTelHtml(c.telefon) : '') + '</div>').join('');
 }
 
 function wpLegendeHtml(legende) {
