@@ -3,7 +3,9 @@
 'use strict';
 const kinds={vacation_request:'Ferienantrag · Prio 1',vehicle_service:'Fahrzeug-Service',vehicle_repair:'Fahrzeug-Reparatur',
   tool_repair:'Werkzeug-Reparatur',material_request:'Materialanfrage',
-  site_issue:'Baustellenproblem',general:'Nachricht',document_upload:'Dokument zur Prüfung'};
+  site_issue:'Baustellenproblem',general:'Nachricht',document_upload:'Dokument zur Prüfung',
+  done_report:'Fertigmeldung',delay_report:'Verzögerungsmeldung'};
+const dringlichkeitText={normal:'normal',eilig:'eilig',sofort:'sofort'};
 const statusValues=['neu','in_bearbeitung','terminiert','bereit','erledigt','abgelehnt'];
 let requests=[],seen=new Set(),ready=false,loading=false,loginError='',viewVersion=0;
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=String(text);return e;};
@@ -61,6 +63,7 @@ function render(){
     card.append(node('h3',(kinds[item.kind]||item.kind)+' · '+(item.targetLabel||'Allgemein')));
     const meta=node('small','Von: '+(item.authorName||item.employeeId)+' · '+item.createdAt+' · '+item.status);
     card.append(meta,row('Anfrage',item.message));
+    if(item.dringlichkeit&&dringlichkeitText[item.dringlichkeit])card.append(row('Dringlichkeit',dringlichkeitText[item.dringlichkeit]));
     if(item.kind==='vacation_request'){
       const details=node('div');card.append(details);
       details.append(row('Zeitraum',item.from+' bis '+item.to),row('Mitarbeiter-ID',item.employeeId),row('Status',item.status));

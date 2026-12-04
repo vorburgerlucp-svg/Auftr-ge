@@ -218,6 +218,7 @@
       if(data.siteId)result.append(button('Pläne',()=>ask({tool:'site_documents',args:{siteId:data.siteId}})));
     }
     if(data.kind==='service_entwurf')serviceEntwurf(data.entwurf||{});
+    if(data.kind==='betrieb_entwurf')betriebEntwurf(data.entwurf||{});
     if(data.kind==='ride')for(const ride of data.carpools||[]){
       const card=el('article');card.append(el('h3',ride.siteName||'Baustelle'));
       line(card,'Mit dir zugeordnet',(ride.companions||[]).map(c=>c.name).join(', ')||'kein weiterer Monteur zugeordnet');
@@ -465,6 +466,48 @@
         const data=await global.MonteurApi.post('/app/monteur/requests',{requestId:global.MonteurApi.newRequestId(),kind:'vehicle_service',targetId:fahrzeugId,message:nachricht()});
         if(!data.ok)throw Error('Anfrage nicht bestätigt');
         await showInbox('Serviceanfrage ans Büro gesendet. Die Rückmeldung erscheint hier im Postfach.');
+      }catch(e){failure(e);}
+      finally{setBusy(false);}
+    }));
+    result.append(form);
+  }
+  // Betriebliche Meldung (Paket 5): gleiche Vorschau-Logik wie der Fahrzeugservice. Ziel, Baustelle, Dringlichkeit und
+  // Text sind prüfbar. Erst der Knopf sendet über den bestehenden Anfrageweg.
+  function betriebEntwurf(entwurf){
+    const form=el('div');
+    const ziele=entwurf.ziele||[];
+    const zielArt=entwurf.art==='tool_repair'?'Welches Werkzeug?':'Welches Fahrzeug?';
+    const zielLabel=z=>[z.name,z.kennzeichen].filter(Boolean).join(' · ');
+    let select=null;
+    if(ziele.length>1){
+      select=populate(form,ziele.map(z=>({id:z.id,label:zielLabel(z)})),zielArt);
+      if(entwurf.gewaehltesZielId)select.value=String(entwurf.gewaehltesZielId);
+    }else if(ziele.length===1){
+      form.append(el('p',(entwurf.art==='tool_repair'?'Werkzeug: ':'Fahrzeug: ')+zielLabel(ziele[0])));
+    }
+    if(entwurf.siteId)form.append(el('p','Baustelle: '+(entwurf.siteName||'aus dem Gespräch')));
+    const dringlichkeitSelect=populate(form,[{id:'normal',label:'normal'},{id:'eilig',label:'eilig'},{id:'sofort',label:'sofort'}],'Dringlichkeit');
+    dringlichkeitSelect.value=entwurf.dringlichkeit||'normal';
+    const text=formField(form,'Was ist zu tun? (Meldung ans Büro)','textarea');
+    text.value=entwurf.vorschlag||'';
+    for(const r of entwurf.rueckfragen||[])form.append(el('p',r));
+    const vorschau=el('p');vorschau.id='betrieb-vorschau';
+    const aktualisiere=()=>vorschau.textContent='Vorschau an das Büro ('+(entwurf.artLabel||'Meldung')+', Dringlichkeit '+dringlichkeitSelect.value+'): '+(text.value.trim()||'—');
+    text.addEventListener('input',aktualisiere);dringlichkeitSelect.addEventListener('change',aktualisiere);aktualisiere();
+    form.append(vorschau);
+    form.append(button('Meldung senden',async()=>{
+      const zielId=select?select.value:String(entwurf.gewaehltesZielId||'');
+      if(ziele.length&&!zielId){failure(new Error(entwurf.art==='tool_repair'?'Bitte ein Werkzeug wählen.':'Bitte ein Fahrzeug wählen.'));return;}
+      const nachricht=text.value.trim();
+      if(nachricht.length<3){failure(new Error('Bitte kurz beschreiben, was ansteht.'));return;}
+      setBusy(true);
+      try{
+        const body={requestId:global.MonteurApi.newRequestId(),kind:entwurf.art,message:nachricht,dringlichkeit:dringlichkeitSelect.value};
+        if(zielId)body.targetId=zielId;
+        if(entwurf.siteId)body.siteId=String(entwurf.siteId);
+        const data=await global.MonteurApi.post('/app/monteur/requests',body);
+        if(!data.ok)throw Error('Meldung nicht bestätigt');
+        await showInbox('Meldung ans Büro gesendet. Die Rückmeldung erscheint hier im Postfach.');
       }catch(e){failure(e);}
       finally{setBusy(false);}
     }));
