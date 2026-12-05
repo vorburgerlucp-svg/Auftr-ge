@@ -61,11 +61,16 @@
     const kopf = document.getElementById('wp-kw');
     if (kopf) kopf.textContent = wpMontag ? kwText(wpMontag) : '';
     if (!bzSession) {
-      const hinweis = el('p', 'Bitte zuerst anmelden. Die Anmeldung steht unter „Nachrichten und Anfragen“.', 'wp-hinweis');
-      const knopf = el('button', 'Zur Anmeldung', 'btn btn-primary');
-      knopf.type = 'button';
-      knopf.onclick = () => global.showPage('anfragen');
-      box.append(hinweis, knopf);
+      // Anmeldung direkt in der Wochenplanung: nach dem Start ist dies die erste Ansicht.
+      const form = el('form', null, 'wp-anmeldung');
+      form.onsubmit = e => { e.preventDefault(); global.bzAnmelden(); };
+      form.append(el('h3', 'Büro-Anmeldung'), el('p', 'Nur berechtigte Büromitarbeiter sehen die Wochenplanung.', 'wp-hinweis'));
+      const name = el('input'); name.type = 'text'; name.id = 'bz-wp-login-name'; name.placeholder = 'Name'; name.autocomplete = 'username';
+      const pin = el('input'); pin.type = 'password'; pin.id = 'bz-wp-login-pin'; pin.placeholder = 'PIN'; pin.maxLength = 4; pin.inputMode = 'numeric'; pin.autocomplete = 'current-password';
+      const knopf = el('button', 'Anmelden', 'btn btn-primary'); knopf.type = 'submit';
+      form.append(name, pin, knopf);
+      if (typeof bzMeldung !== 'undefined' && bzMeldung) form.append(el('p', bzMeldung, 'wp-fehler'));
+      box.append(form);
       return;
     }
     if (wpFehler) { box.append(el('p', wpFehler, 'wp-fehler')); return; }
@@ -162,5 +167,7 @@
   function wpWochenendeSetzen(v) { wpMitWochenende = !!v; wpRender(); }
   function wpZuruecksetzen() { wpEpoch++; wpDaten = null; wpFehler = null; }
 
-  global.wochenplanBuero = { laden: wpLaden, navi: wpNavi, heute: wpHeute, standort: wpStandortSetzen, wochenende: wpWochenendeSetzen, zuruecksetzen: wpZuruecksetzen };
+  wpRender(); // Start: ohne Sitzung zeigt die Ansicht direkt das Anmeldeformular.
+
+  global.wochenplanBuero = { laden: wpLaden, navi: wpNavi, heute: wpHeute, standort: wpStandortSetzen, wochenende: wpWochenendeSetzen, zuruecksetzen: wpZuruecksetzen, anzeigen: wpRender };
 })(window);
