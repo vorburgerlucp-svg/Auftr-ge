@@ -39,8 +39,22 @@
     return PALETTE[h % PALETTE.length];
   }
 
+  // Baustelle am nächsten Arbeitstag desselben Monteurs (richtung -1 oder +1). Wochenende ohne Eintrag wird übersprungen;
+  // ein Werktag ohne Eintrag ist eine Lücke (null). Sucht höchstens drei Kalendertage weit.
+  function nachbarBaustelle(belegung, maId, datum, richtung) {
+    let d = datum;
+    for (let i = 0; i < 3; i++) {
+      d = isoAddDays(d, richtung);
+      const bs = belegung.get(maId + '|' + d);
+      if (bs !== undefined) return bs;
+      const wd = new Date(d + 'T12:00:00Z').getUTCDay();
+      if (wd !== 0 && wd !== 6) return null;
+    }
+    return null;
+  }
+
   // Hauptfunktion. Gibt ein Raster zurück, das die Oberfläche nur noch darstellen muss.
-  function baueWochenmatrix({ von, mitWochenende = false, monteure = [], baustellen = [], eintraege = [], abwesenheiten = [], standort = null }) {
+  function baueWochenmatrix({ von, mitWochenende = false, monteure = [], baustellen = [], eintraege = [], abwesenheiten = [], standort = null, kontext = [] }) {
     const mo = wochenbeginn(von);
     const tageAnzahl = mitWochenende ? 7 : 5;
     const tage = Array.from({ length: tageAnzahl }, (_, i) => {
@@ -63,15 +77,21 @@
       if (!zeile) continue;
       for (const t of tage) if (t.datum >= a.von && t.datum <= a.bis) zeile.zellen[tagIndex.get(t.datum)].abwesend = a.typ || 'Abwesenheit';
     }
+    // Belegung aller bekannten Tage: Woche plus Kontext über die KW-Grenze (Vortag/Folgetag außerhalb der Woche).
+    const belegung = new Map();
+    for (const e of [...eintraege, ...kontext]) {
+      const k = String(e.maId) + '|' + e.datum;
+      if (!belegung.has(k)) belegung.set(k, String(e.bsId));
+    }
     let konflikte = 0;
-    for (const z of zeilen.values()) {
-      z.zellen.forEach((c, i) => {
+    for (const [maId, z] of zeilen) {
+      z.zellen.forEach((c) => {
         const verschieden = new Set(c.eintraege.map(x => x.bsId)).size;
         if (verschieden > 1) { c.konflikt = true; konflikte++; }
         c.status = c.konflikt ? 'konflikt' : c.abwesend ? 'abwesend' : c.eintraege.length ? 'belegt' : 'frei';
-        // Segmentierung für mehrtägige Einsätze: gleiche Baustelle an Vortag und Folgetag.
-        const vorher = i > 0 ? z.zellen[i - 1].eintraege[0]?.bsId : null;
-        const nachher = i < z.zellen.length - 1 ? z.zellen[i + 1].eintraege[0]?.bsId : null;
+        // Segmentierung für mehrtägige Einsätze: gleiche Baustelle am vorherigen und nächsten Arbeitstag (auch über die KW-Grenze).
+        const vorher = nachbarBaustelle(belegung, maId, c.datum, -1);
+        const nachher = nachbarBaustelle(belegung, maId, c.datum, 1);
         const meine = c.eintraege.length === 1 ? c.eintraege[0].bsId : null;
         c.segment = !meine ? null : (vorher === meine && nachher === meine) ? 'mitte' : vorher === meine ? 'ende' : nachher === meine ? 'start' : 'einzel';
       });

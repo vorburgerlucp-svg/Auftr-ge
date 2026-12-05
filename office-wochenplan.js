@@ -24,7 +24,8 @@
     wpFehler = null;
     wpRender();
     try {
-      const daten = await bzCall('GET', '/app/admin/planning?from=' + montag + '&to=' + addTage(montag, 6));
+      // Fenster mit drei Tagen Kontext vor und nach der Woche: Baustellen über die KW-Grenze bleiben durchgehend.
+      const daten = await bzCall('GET', '/app/admin/planning?from=' + addTage(montag, -3) + '&to=' + addTage(montag, 9));
       if (epoch !== wpEpoch) return;
       wpDaten = daten;
     } catch (e) {
@@ -44,12 +45,17 @@
       .map(e => ({ maId: String(e.entry.maId), von: e.date, bis: e.date, typ: 'Ferien' }));
     const einsaetze = entries.filter(e => e.entry && e.entry.status !== 'ferien')
       .map(e => ({ datum: e.date, maId: String(e.entry.maId), bsId: String(e.entry.bsId), status: e.entry.status || 'excel' }));
+    // Einsätze der Woche werden dargestellt; Einsätze der Nachbartage (KW-Grenze) dienen nur der Segmentierung.
+    const wocheEnde = addTage(wpMontag, 6);
+    const inWoche = e => e.datum >= wpMontag && e.datum <= wocheEnde;
+    const wochenEinsaetze = einsaetze.filter(inWoche);
     const matrix = global.wochenmatrix.baueWochenmatrix({
       von: wpMontag, mitWochenende: wpMitWochenende, monteure: mitarbeiter.map(m => ({ id: m.id, name: m.name, standort: m.standort })),
-      baustellen: d.sites || [], eintraege: einsaetze, abwesenheiten: ferien, standort: wpStandort || null,
+      baustellen: d.sites || [], eintraege: wochenEinsaetze, kontext: einsaetze.filter(e => !inWoche(e)),
+      abwesenheiten: ferien, standort: wpStandort || null,
     });
     // Baustellen ohne Einsatz in dieser Woche: nicht disponiert (sichtbar, nichts wird gelöscht).
-    const belegt = new Set(einsaetze.map(e => e.bsId));
+    const belegt = new Set(wochenEinsaetze.map(e => e.bsId));
     const nichtDisponiert = (d.sites || []).filter(s => !belegt.has(String(s.id)));
     return { matrix, standorte, nichtDisponiert, sites: d.sites || [] };
   }
@@ -156,7 +162,7 @@
     box.append(el('h3', 'Baustellen ohne Einsatz in dieser Woche'));
     if (!liste.length) { box.append(el('p', 'Keine.', 'wp-hinweis')); return box; }
     const ul = el('ul');
-    for (const s of liste) { const li = el('li'); const b = el('button', s.name); b.type = 'button'; b.onclick = () => baustelleZeigen(s.id); li.append(b); ul.append(li); }
+    for (const s of liste) { const li = el('li'); const b = el('button', s.name + (s.dispoText ? ' – ' + s.dispoText : '')); b.type = 'button'; b.onclick = () => baustelleZeigen(s.id); li.append(b); ul.append(li); }
     box.append(ul);
     return box;
   }

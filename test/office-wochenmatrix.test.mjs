@@ -73,3 +73,49 @@ test('Große Planung: 40 Monteure, 200 Einsätze in einer Woche', () => {
   assert.equal(m.zeilen.length, 40);
   assert.ok(Date.now() - t0 < 200, 'Raster in unter 200 ms');
 });
+
+// P3 Teil 1: mehrwöchige Baustellen über Kalenderwochengrenzen (Kontext aus Nachbartagen).
+test('Jahreswechsel: 28.12.2026 ist KW 53, 04.01.2027 ist KW 1 des Jahres 2027', () => {
+  assert.deepEqual(kalenderwoche('2026-12-28'), { jahr: 2026, kw: 53 });
+  assert.deepEqual(kalenderwoche('2027-01-04'), { jahr: 2027, kw: 1 });
+  const m = baueWochenmatrix({ von: '2026-12-30', monteure, baustellen, eintraege: [] });
+  assert.equal(m.kw.kw, 53);
+  assert.equal(m.tage[0].datum, '2026-12-28');
+});
+
+test('Einsatz über die KW-Grenze: Montag der Folgewoche ist Fortsetzung, kein Neustart', () => {
+  // Baustelle b1 läuft Do 24.12. bis Mi 30.12. durch; Woche KW 53 zeigt Mo 28.12. bis Fr 01.01.
+  const kontext = [{ datum: '2026-12-23', maId: 'm1', bsId: 'b1' }, { datum: '2026-12-24', maId: 'm1', bsId: 'b1' }, { datum: '2026-12-25', maId: 'm1', bsId: 'b1' }];
+  const eintraege = [{ datum: '2026-12-28', maId: 'm1', bsId: 'b1' }, { datum: '2026-12-29', maId: 'm1', bsId: 'b1' }, { datum: '2026-12-30', maId: 'm1', bsId: 'b1' }];
+  const m = baueWochenmatrix({ von: '2026-12-28', monteure, baustellen, eintraege, kontext });
+  const z = m.zeilen.find(x => x.monteur.id === 'm1').zellen;
+  assert.deepEqual(z.map(c => c.segment), ['mitte', 'mitte', 'ende', null, null]);
+});
+
+test('Ohne Kontext beginnt die Folgewoche korrekt als Start', () => {
+  const eintraege = [{ datum: '2026-12-28', maId: 'm1', bsId: 'b1' }];
+  const m = baueWochenmatrix({ von: '2026-12-28', monteure, baustellen, eintraege });
+  assert.equal(m.zeilen.find(x => x.monteur.id === 'm1').zellen[0].segment, 'einzel');
+});
+
+test('Freitag → Montag der Folgewoche (Wochenende frei) bleibt als Fortsetzung verbunden', () => {
+  // Woche KW 52 (21.–27.12.): Einsatz Mi 23.12. bis Fr 25.12.; Montag 28.12. derselben Baustelle liegt im Kontext.
+  const kontext = [{ datum: '2026-12-28', maId: 'm1', bsId: 'b1' }];
+  const eintraege = [{ datum: '2026-12-23', maId: 'm1', bsId: 'b1' }, { datum: '2026-12-24', maId: 'm1', bsId: 'b1' }, { datum: '2026-12-25', maId: 'm1', bsId: 'b1' }];
+  const m = baueWochenmatrix({ von: '2026-12-21', monteure, baustellen, eintraege, kontext });
+  const z = m.zeilen.find(x => x.monteur.id === 'm1').zellen;
+  assert.deepEqual([z[2].segment, z[3].segment, z[4].segment], ['start', 'mitte', 'mitte']);
+});
+
+test('Lücke an einem Werktag unterbricht die Segmentierung über die KW-Grenze', () => {
+  // Montag 28.12. hat Einsatz; Freitag 25.12. nicht → Start, nicht Fortsetzung.
+  const eintraege = [{ datum: '2026-12-28', maId: 'm1', bsId: 'b1' }, { datum: '2026-12-29', maId: 'm1', bsId: 'b1' }];
+  const m = baueWochenmatrix({ von: '2026-12-28', monteure, baustellen, eintraege, kontext: [{ datum: '2026-12-22', maId: 'm1', bsId: 'b1' }] });
+  assert.equal(m.zeilen.find(x => x.monteur.id === 'm1').zellen[0].segment, 'start');
+});
+
+test('Einsätze außerhalb der Woche erscheinen nicht als Zellen', () => {
+  const kontext = [{ datum: '2026-12-25', maId: 'm1', bsId: 'b1' }];
+  const m = baueWochenmatrix({ von: '2026-12-28', monteure, baustellen, eintraege: [], kontext });
+  assert.ok(m.zeilen.every(x => x.zellen.every(c => c.eintraege.length === 0)));
+});
