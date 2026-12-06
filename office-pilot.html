@@ -48,6 +48,21 @@ main{max-width:1500px}
 .wp-details{background:#fff;padding:14px;border-radius:12px;margin-top:10px}.wp-details dt{font-weight:600;margin-top:6px}.wp-details dd{margin:0}
 #office-planning-launch{display:none!important}
 .wp-fehler{color:#9b2c2c}.wp-hinweis{color:#51685c}
+.kd-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:start}
+.kd-liste{padding:12px;overflow:auto;max-height:72vh}
+.kd-baum{display:flex;flex-direction:column;gap:2px;font-size:.9rem}
+.kd-zeile{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-radius:6px;padding:6px 8px;background:transparent;font-weight:500}
+.kd-zeile:hover{background:#f1f7f3}
+.kd-firma{background:#eaf4ee;font-size:.98rem;margin-top:8px}
+.kd-jahr{padding-left:18px;font-weight:700}
+.kd-kw{padding-left:34px;color:#2d5242}
+.kd-baustelle{padding-left:52px;font-weight:400;flex-wrap:wrap}
+.kd-fortsetzung{color:#587066;font-style:italic}
+.kd-bsname{font-weight:600}.kd-meta{color:#6b7f75;font-size:.8rem}.kd-status{font-size:.78rem;color:#2f5f4b;background:#e6f1eb;border-radius:5px;padding:1px 6px}
+.kd-stammwrap{padding:4px 0 8px 52px}.kd-stamm{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:.85rem}.kd-stamm dt{color:#51685c}.kd-stamm dd{margin:0}
+.kd-ohne{padding-left:34px}
+.kd-dubletten{margin-top:12px;background:#fff8ec;border:1px solid #e7c98c;border-radius:12px;padding:12px}
+@media (max-width:900px){.kd-layout{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -80,7 +95,14 @@ main{max-width:1500px}
   <aside id="wp-details" class="wp-details" aria-live="polite"><p class="notice">Eine Baustelle anklicken, um Details zu sehen.</p></aside>
 </div>
 <div id="page-kanban" class="page"><h2>Kanban-Dashboard</h2><p class="notice">Noch nicht umgesetzt (Paket P5).</p></div>
-<div id="page-kunden" class="page"><h2>Kunden und Aufträge</h2><p class="notice">Noch nicht umgesetzt (Paket P4).</p></div>
+<div id="page-kunden" class="page">
+  <h2>Kunden und Aufträge</h2>
+  <p class="subtitle">Firma → Jahr → Kalenderwoche → Baustelle. Mehrwöchige Baustellen erscheinen in jeder Woche als Verweis.</p>
+  <div class="kd-layout">
+    <section class="kd-liste card" aria-label="Kundenhierarchie"><div id="kunden-inhalt"></div></section>
+    <aside id="kunden-details" class="wp-details" aria-live="polite"><p class="notice">Eine Baustelle anklicken, um Details zu sehen.</p></aside>
+  </div>
+</div>
 <div id="page-fuhrpark" class="page"><h2>Fuhrpark</h2><p class="notice">Noch nicht in dieser Testoberfläche.</p></div>
 <div id="page-todo" class="page"><h2>To-do</h2><p class="notice">Noch nicht umgesetzt (Paket P5).</p></div>
 <div id="page-lager" class="page"><h2>Lager und Werkzeuge</h2><p class="notice">Noch nicht in dieser Testoberfläche.</p></div>
@@ -156,6 +178,7 @@ function showPage(id){
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+id));
   document.querySelectorAll('.nav-btn[data-seite]').forEach(b=>b.classList.toggle('active',b.dataset.seite===id));
   if(id==='wochenplan'&&bzSession)wochenplanBuero.laden();
+  if(id==='kunden'&&bzSession&&typeof kundenLaden==='function')kundenLaden();
 }
 </script>
 <script src="office-rapports.js"></script>
@@ -163,6 +186,7 @@ function showPage(id){
 <script src="office-comms.js"></script>
 <script src="office-wochenmatrix.js"></script>
 <script src="office-wochenplan.js"></script>
+<script src="office-kunden.js"></script>
 <script src="office-planning.js"></script>
 <script src="monteur-documents.js"></script>
 </body>

@@ -1,0 +1,72 @@
+// P4 Büro-Ansicht „Kunden und Aufträge“: Zeilenmodell für die Hierarchie (auf- und zuklappbar), Zeitraumtext,
+// Dublettenanzeige nur als Vorschlag. Rein lokal, synthetische Daten.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { ansichtZeilen, zeitraumText, dublettenAnzeige } = require('../office-kunden.js');
+
+const daten = {
+  kunden: [{
+    schluessel: 'name:beta',
+    kunde: 'Beta AG',
+    anzahlBaustellen: 1,
+    jahre: [{
+      jahr: 2026,
+      kws: [
+        { kw: 52, montag: '2026-12-21', baustellen: [{ id: '10', name: 'Synthetik 10', von: '2026-12-21', bis: '2027-01-08', fortsetzung: false, auftragsnummer: null }] },
+        { kw: 53, montag: '2026-12-28', baustellen: [{ id: '10', name: 'Synthetik 10', von: '2026-12-21', bis: '2027-01-08', fortsetzung: true, auftragsnummer: null }] },
+      ],
+    }],
+    ohneZeitraum: [],
+  }],
+  dubletten: [
+    { kunden: ['name:a', 'name:b'], namen: ['Muster AG', 'Musterr'], grund: 'ein Name enthält den anderen', aktion: 'pruefen', hinweis: 'Nur Vorschlag' },
+  ],
+};
+
+test('Standard: Firma, Jahr, KW und Baustellen sind offen', () => {
+  const z = ansichtZeilen(daten, new Set());
+  assert.deepEqual(z.map(x => x.typ), ['firma', 'jahr', 'kw', 'baustelle', 'kw', 'baustelle']);
+  assert.equal(z[0].offen, true);
+});
+
+test('Mehrwöchige Baustelle erscheint in jeder KW, Fortsetzung markiert', () => {
+  const z = ansichtZeilen(daten, new Set());
+  const bs = z.filter(x => x.typ === 'baustelle');
+  assert.equal(bs.length, 2);
+  assert.equal(bs[0].baustelle.fortsetzung, false);
+  assert.equal(bs[1].baustelle.fortsetzung, true);
+});
+
+test('Zuklappen einer KW blendet nur deren Baustellen aus', () => {
+  const z = ansichtZeilen(daten, new Set(['w:name:beta:2026:52']));
+  assert.equal(z.filter(x => x.typ === 'baustelle').length, 1);
+  assert.equal(z.find(x => x.key === 'w:name:beta:2026:52').offen, false);
+});
+
+test('Zuklappen des Jahres blendet alle KW aus, Firma bleibt', () => {
+  const z = ansichtZeilen(daten, new Set(['j:name:beta:2026']));
+  assert.deepEqual(z.map(x => x.typ), ['firma', 'jahr']);
+});
+
+test('Zuklappen der Firma blendet alles darunter aus', () => {
+  const z = ansichtZeilen(daten, new Set(['f:name:beta']));
+  assert.deepEqual(z.map(x => x.typ), ['firma']);
+  assert.equal(z[0].offen, false);
+});
+
+test('Zeitraumtext im Schweizer Format, ohne Zeitraum klar benannt', () => {
+  assert.equal(zeitraumText({ von: '2026-12-07', bis: '2026-12-25' }), '07.12.2026 – 25.12.2026');
+  assert.equal(zeitraumText({ von: null, bis: null }), 'ohne Zeitraum');
+});
+
+test('Dublettenanzeige zeigt nur Vorschläge mit Aktion „pruefen“', () => {
+  assert.equal(dublettenAnzeige(daten).length, 1);
+  assert.equal(dublettenAnzeige({ dubletten: [{ aktion: 'zusammenfuehren' }] }).length, 0);
+  assert.equal(dublettenAnzeige({}).length, 0);
+});
+
+test('Ohne Daten keine Zeilen', () => {
+  assert.deepEqual(ansichtZeilen(null, []), []);
+});
