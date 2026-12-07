@@ -57,12 +57,17 @@ function render(){
   heading.append(node('strong',requests.length+' Anfragen · '+neu+' neu'),btn('↻ Aktualisieren',()=>load(false)));
   root.append(heading);
   if(!requests.length){root.append(node('p','Keine Anfragen vorhanden.'));return;}
-  for(const item of requests){
+  for(const [gruppe,eintraege] of gespraeche(requests)){
+  root.append(gespraechsKopf(gruppe,eintraege));
+  for(const item of eintraege){
     const card=node('article');card.style.border='1px solid var(--border)';card.style.borderRadius='12px';
     card.style.padding='12px';card.style.marginTop='12px';
     card.append(node('h3',(kinds[item.kind]||item.kind)+' · '+(item.targetLabel||'Allgemein')));
+    if(!item.officeGelesenAt)card.append(node('strong','● ungelesen'));
     const meta=node('small','Von: '+(item.authorName||item.employeeId)+' · '+item.createdAt+' · '+item.status);
-    card.append(meta,row('Anfrage',item.message));
+    card.append(meta,blase('eingehend',item.authorName||item.employeeId,item.message,item.createdAt));
+    if(item.aufgabe)card.append(row('Aufgabe (Büro-To-do)',item.aufgabe.erledigt?'erledigt':'offen'));
+    else if(item.kind!=='vacation_request')card.append(row('Aufgabe','keine verknüpft'));
     if(item.dringlichkeit&&dringlichkeitText[item.dringlichkeit])card.append(row('Dringlichkeit',dringlichkeitText[item.dringlichkeit]));
     if(item.kind==='vacation_request'){
       const details=node('div');card.append(details);
@@ -130,6 +135,43 @@ function render(){
     }));
     root.append(card);
   }
+  }
+}
+function gespraeche(liste){
+  const map=new Map();
+  for(const r of liste){const k=String(r.employeeId||'?');if(!map.has(k))map.set(k,[]);map.get(k).push(r);}
+  const sortiert=[...map.entries()].map(([k,v])=>[k,v.slice().sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')))]);
+  return sortiert.sort((a,b)=>String(b[1][b[1].length-1].createdAt||'').localeCompare(String(a[1][a[1].length-1].createdAt||'')));
+}
+function blase(seite,autor,text,zeit){
+  const b=node('div');b.style.maxWidth='85%';b.style.padding='8px 12px';b.style.borderRadius='12px';b.style.marginTop='8px';
+  b.style.marginLeft=seite==='ausgehend'?'auto':'0';
+  b.style.background=seite==='ausgehend'?'var(--surface-2,#eef4ff)':'var(--surface-1,#f5f5f5)';
+  b.append(node('small',String(autor||'')+(zeit?' · '+zeit:'')),node('div',text||'—'));
+  return b;
+}
+function gespraechsKopf(gruppe,eintraege){
+  const ungelesen=eintraege.filter(r=>!r.officeGelesenAt);
+  const kopf=node('div');kopf.style.borderBottom='1px solid var(--border)';kopf.style.paddingBottom='6px';kopf.style.marginTop='16px';
+  kopf.append(node('h3','Gespräch: '+(eintraege[0].authorName||gruppe)+(ungelesen.length?' · '+ungelesen.length+' ungelesen':'')));
+  kopf.append(node('small',eintraege.length+' Vorgänge, chronologisch sortiert'));
+  if(ungelesen.length)kopf.append(btn('Als gelesen markieren',()=>markiereGelesen(ungelesen)));
+  return kopf;
+}
+// Ungelesen-Markierung: nur auf ausdrückliche Bestätigung im Büro. Das Backend setzt ein eigenes Lesefeld, sonst nichts.
+async function markiereGelesen(liste){
+  if(!active())return;
+  const version=viewVersion,session=bzSession;
+  let ok=0;
+  for(const item of liste){
+    try{
+      await bzCall('POST','/app/admin/requests/'+encodeURIComponent(item.id)+'/gelesen',{});
+      ok++;item.officeGelesenAt=new Date().toISOString();
+    }catch{/* dieser Vorgang bleibt ungelesen; Anzeige bleibt ehrlich */}
+  }
+  if(version!==viewVersion||session!==bzSession||!active())return;
+  if(typeof toast==='function')toast(ok===liste.length?'Als gelesen markiert':'Teilweise markiert',ok+' von '+liste.length+' Vorgängen','✅');
+  render();
 }
 async function decideStorno(item,decision,reason){
   const version=viewVersion,session=bzSession;

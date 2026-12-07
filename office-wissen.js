@@ -26,6 +26,29 @@
   const fehlerText = e => FEHLER[e?.code || e?.error] || 'Fehler: ' + (e?.code || e?.error || 'unbekannt');
 
   // Reine Hilfsfunktionen (ohne DOM), für Tests.
+  const SPRACHEN_UEBERSETZUNG = ['fr', 'pl', 'en', 'sr', 'it'];
+  const SPRACHEN_NAME = { fr: 'Französisch', pl: 'Polnisch', en: 'Englisch', sr: 'Serbisch', it: 'Italienisch' };
+  // Zeile je Sprache: übersetzt (für diese Version), sonst "fehlt – deutsche Fassung".
+  function uebersetzungsZeile(e) {
+    const i18n = e.live?.i18n || {};
+    return 'Übersetzungen: ' + SPRACHEN_UEBERSETZUNG.map(k => {
+      const u = i18n[k];
+      if (u && u.version === e.live?.version && u.status === 'uebersetzt') return SPRACHEN_NAME[k] + ' ✓';
+      if (u && u.status === 'nicht_verfuegbar') return SPRACHEN_NAME[k] + ' (kein Übersetzungsdienst)';
+      return SPRACHEN_NAME[k] + ' fehlt';
+    }).join(' · ');
+  }
+  async function uebersetzen(id, sprache) {
+    if (laeuft) return;
+    laeuft = true;
+    try {
+      const d = await bzRuf('POST', `/app/admin/wissen/${encodeURIComponent(id)}/uebersetzen`, { sprache });
+      setHinweis(d.status === 'uebersetzt' ? `Übersetzung (${SPRACHEN_NAME[sprache]}) gespeichert.` : `Keine Übersetzung gespeichert (${d.status}). Die deutsche Fassung bleibt verbindlich.`, d.status === 'uebersetzt' ? 'ok' : 'fehler');
+      await laden();
+    } catch (e) { setHinweis(fehlerText(e), 'fehler'); }
+    finally { laeuft = false; }
+  }
+
   function statusText(e) {
     if (e.status === 'veroeffentlicht') return `Veröffentlicht (Version ${e.live?.version ?? e.version})`;
     if (e.status === 'archiviert') return 'Archiviert';
@@ -102,6 +125,16 @@
       karte.appendChild(zeile);
     }
     karte.appendChild(el('p', e.text, 'wp-text'));
+    if (e.status === 'veroeffentlicht' && e.live) {
+      // P8: Übersetzungen je Sprache. Nur auf ausdrückliche Anforderung; ohne Übersetzungsdienst bleibt der Status sichtbar.
+      karte.appendChild(el('div', uebersetzungsZeile(e), 'wp-sub'));
+      const zeile = el('div', null, 'wp-aktionen');
+      const sel = el('select'); sel.setAttribute('aria-label', 'Sprache für Übersetzung');
+      for (const k of SPRACHEN_UEBERSETZUNG) { const o = el('option', SPRACHEN_NAME[k]); o.value = k; sel.appendChild(o); }
+      zeile.appendChild(sel);
+      zeile.appendChild(btn('Übersetzung anfordern', () => uebersetzen(e.id, sel.value)));
+      karte.appendChild(zeile);
+    }
     return karte;
   }
 
@@ -132,6 +165,6 @@
     if (wurzel && !wurzel.dataset.bereit) { wurzel.dataset.bereit = '1'; render(); }
   }
 
-  global.OfficeWissen = { laden, init, _test: { statusText, gruppieren, fehlerText } };
+  global.OfficeWissen = { laden, init, _test: { statusText, gruppieren, fehlerText, uebersetzungsZeile } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(window);

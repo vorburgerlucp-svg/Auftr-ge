@@ -3407,24 +3407,43 @@ async function planungSpeichernVorab() {
 async function officeBestandTransaktion(doVerify) {
   const vorab = await planungSpeichernVorab();
   if (vorab.netz) return { ok: false, verified: false, grund: 'planung_nicht_gesendet', konflikte: [], teilweise: false, error: new Error('Planänderung nicht übertragen – in der Warteschlange gesichert') };
-  const neu = stripLargeData(state); delete neu._ts; delete neu.plan; delete neu.planAenderungen;
+  // Plan und Planänderungen gehören dem Planungsweg und werden nie im Bestand übertragen.
+  const bereinige = o => { const k = syncKopie(o || {}); delete k._ts; delete k.plan; delete k.planAenderungen; return k; };
+  let lokal = bereinige(stripLargeData(state));
   // base ist die Versionsmarke des zuletzt übernommenen Bestands (Server prüft Gleichheit mit dem aktuellen Stand).
-  // Der Planungsweg erhöht die Versionsmarke des Bestands. Nach angewendeten Planänderungen die aktuelle Marke lesen.
   let base = Number((syncBase && syncBase._ts) || 0);
   if (vorab.angewendet && vorab.angewendet.length) {
     try { const g = await bzCall('GET', '/app/office/bestand'); base = Number((g && g.stand && g.stand._ts) || base); } catch (_) { /* Schreibversuch scheitert dann sicher mit Versionskonflikt */ }
   }
-  let res;
-  try { res = await bzCall('POST', '/app/office/bestand', { neu, base }); }
-  catch (e) { return { ok: false, error: e, grund: (e && e.code) || 'nicht_gesendet', konflikte: [], teilweise: false }; }
+  let res = null;
+  let konflikte = [];
+  let gemerged = false;
+  // Versionskonflikt: Serverstand übernehmen, eigene Änderungen per 3-Wege-Merge einarbeiten, erneut senden.
+  // Kein blindes Überschreiben. Konflikte an derselben Stelle bleibt der Serverwert (wie bisher).
+  for (let versuch = 0; versuch < 3; versuch++) {
+    try { res = await bzCall('POST', '/app/office/bestand', { neu: lokal, base }); break; }
+    catch (e) {
+      if (!(e && e.code === 'version_conflict') || versuch === 2) return { ok: false, error: e, grund: (e && e.code) || 'nicht_gesendet', konflikte, teilweise: false };
+      let remoteStand = e.aktuell || null;
+      if (!remoteStand) { const g = await bzCall('GET', '/app/office/bestand'); remoteStand = g && g.stand; }
+      if (!remoteStand) return { ok: false, grund: 'keine_antwort', konflikte, teilweise: false };
+      const remoteTs = Number(remoteStand._ts) || 0;
+      const remote = bereinige(remoteStand);
+      const m = syncMergeStand(bereinige(syncBase), lokal, remote);
+      konflikte = (m && m.konflikte) || [];
+      lokal = bereinige(m && m.merged ? m.merged : lokal);
+      base = remoteTs;
+      gemerged = true;
+    }
+  }
   const stand = res && res.stand;
-  if (!stand) return { ok: false, grund: 'keine_antwort', konflikte: [], teilweise: false };
+  if (!stand) return { ok: false, grund: 'keine_antwort', konflikte, teilweise: false };
   for (const k of Object.keys(stand)) { if (k === 'plan' || k === 'planAenderungen' || k === '_ts') continue; state[k] = syncKopie(stand[k]); }
   if (stand._ts) state._ts = stand._ts;
   syncBase = syncKopie(Object.assign({}, stand, { plan: syncKopie(state.plan || {}) }));
-  return { ok: true, verified: !!doVerify, nachgeaendert: false, gemerged: false, konflikte: [], teilweise: false };
+  if (konflikte.length) { try { toast('Parallele Änderung', konflikte.length + ' Änderung(en) NICHT übernommen, weil jemand anderes dieselbe Stelle geändert hat (Server-Stand bleibt).', '⚠️'); } catch (_) {} }
+  return { ok: true, verified: !!doVerify, nachgeaendert: false, gemerged, konflikte, teilweise: konflikte.length > 0 };
 }
-
 async function syncMergeSpeichern(doVerify) {
   // B-SEC-2: Einziger Schreibweg des Bestands ist der Worker mit Büro-Sitzung (Rolle, Mandant, Versionsprüfung serverseitig).
   // Kein direkter Firebase-Schreibzugriff mehr.
