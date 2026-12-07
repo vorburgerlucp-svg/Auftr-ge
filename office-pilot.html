@@ -122,6 +122,7 @@ main{max-width:1500px}
     <button class="nav-btn" type="button" data-seite="kunden" onclick="showPage('kunden')">Kunden und Aufträge</button>
     <button class="nav-btn" type="button" data-seite="fuhrpark" onclick="showPage('fuhrpark')">Fuhrpark</button>
     <button class="nav-btn" type="button" data-seite="todo" onclick="showPage('todo')">To-do</button>
+    <button class="nav-btn" type="button" data-seite="excel" onclick="showPage('excel')">Excel-Abgleich</button>
     <button class="nav-btn" type="button" data-seite="lager" onclick="showPage('lager')">Lager und Werkzeuge</button>
     <button class="nav-btn" type="button" data-seite="wissen" onclick="showPage('wissen')">Betriebswissen</button>
     <button class="nav-btn" type="button" onclick="bzAbmelden()">Abmelden</button>
@@ -150,6 +151,7 @@ main{max-width:1500px}
 </div>
 <div id="page-fuhrpark" class="page"><h2>Fuhrpark</h2><p class="notice">Noch nicht in dieser Testoberfläche.</p></div>
 <div id="page-todo" class="page"><h2>To-do</h2><div id="todo-inhalt"></div></div>
+<div id="page-excel" class="page"><h2>Excel-Abgleich (Wochenplan)</h2><div id="excel-inhalt"></div></div>
 <div id="page-lager" class="page"><h2>Lager und Werkzeuge</h2><p class="notice">Noch nicht in dieser Testoberfläche.</p></div>
 <div id="page-wissen" class="page"><h2>Betriebswissen</h2><p class="notice">Noch nicht umgesetzt (Paket P8).</p></div>
 <div id="page-anfragen" class="page">
@@ -181,7 +183,7 @@ async function bzCall(method,path,body,{binary=false}={}){
   if(generation!==bzGeneration)throw {code:'session_changed'};
   if(!result.ok){
     if(result.status===401&&bzSession&&path!=='/app/pin-wechsel')bzAbmelden();
-    throw {code:data.error||'http_error',status:result.status};
+    throw {code:data.error||'http_error',status:result.status,daten:data};
   }
   return data;
 }
@@ -227,6 +229,7 @@ function showPage(id){
   if(id==='wochenplan'&&bzSession)wochenplanBuero.laden();
   if(id==='kunden'&&bzSession&&typeof kundenLaden==='function')kundenLaden();
   if((id==='kanban'||id==='todo')&&bzSession&&window.OfficeAufgaben)OfficeAufgaben.laden(id==='kanban'?'kanban':'todo');
+  if(id==='excel'&&window.OfficeExcel)OfficeExcel.laden();
 }
 </script>
 <script src="office-rapports.js"></script>
@@ -236,6 +239,9 @@ function showPage(id){
 <script src="office-wochenplan.js"></script>
 <script src="office-kunden.js"></script>
 <script src="office-aufgaben.js"></script>
+<script src="vendor/xlsx/xlsx-0.20.3.full.min.js"></script>
+<script src="office-excel-core.js"></script>
+<script src="office-excel.js"></script>
 <script src="office-planning.js"></script>
 <script src="monteur-documents.js"></script>
 </body>
