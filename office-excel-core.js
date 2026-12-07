@@ -22,6 +22,34 @@
     }
     return null;
   }
+  // Kopfzeile ohne Jahr (z. B. „Montag 07.12.“, so im Wochenplan üblich): Jahr aus dem Blattnamen, sonst das Jahr,
+  // in dem das Datum dem heutigen am nächsten liegt. Die Annahme wird zurückgemeldet (jahrAngenommen), nie still.
+  const KOPF_OHNE_JAHR = /(^|[^0-9])(\d{1,2})\.(\d{1,2})\.?(?![0-9.])/;
+  function kopfDatum(text, blattName, heute) {
+    const voll = istDatum(text);
+    if (voll) return { datum: voll, angenommen: false };
+    const m = KOPF_OHNE_JAHR.exec(String(text ?? '').trim());
+    if (!m) return null;
+    const tag = +m[2], monat = +m[3];
+    if (!gueltig(2000, monat, tag) && !gueltig(2024, monat, tag)) return null;
+    const jm = /(^|[^0-9])(20[0-9]{2})([^0-9]|$)/.exec(String(blattName || ''));
+    let jahr = jm ? +jm[2] : null;
+    if (jahr && !gueltig(jahr, monat, tag)) return null;
+    if (!jahr) {
+      const bezug = heute instanceof Date ? heute : new Date();
+      const y = bezug.getFullYear();
+      let best = null;
+      for (const j of [y - 1, y, y + 1]) {
+        if (!gueltig(j, monat, tag)) continue;
+        const diff = Math.abs(Date.UTC(j, monat - 1, tag) - Date.UTC(bezug.getFullYear(), bezug.getMonth(), bezug.getDate()));
+        if (!best || diff < best.diff) best = { j, diff };
+      }
+      if (!best) return null;
+      jahr = best.j;
+    }
+    const iso = jahr + '-' + String(monat).padStart(2, '0') + '-' + String(tag).padStart(2, '0');
+    return { datum: iso, angenommen: !jm };
+  }
   function gueltig(j, m, t) {
     const d = new Date(Date.UTC(j, m - 1, t));
     return d.getUTCFullYear() === j && d.getUTCMonth() === m - 1 && d.getUTCDate() === t;
@@ -29,13 +57,13 @@
 
   // Raster aus Tabellenzeilen (Array von Arrays) lesen. Liefert Zeilen je Monteur und Tag.
   // Kopfzeile: enthält mindestens zwei Datumswerte. Erste Zelle links: Monteurname (Spalte A oder erste nicht leere).
-  function wochenplanAusTabelle(rows) {
+  function wochenplanAusTabelle(rows, blattName, heute) {
     if (!Array.isArray(rows)) return { ok: false, fehler: 'kein_wochenplan' };
-    let kopf = -1, spalten = [];
+    let kopf = -1, spalten = [], jahrAngenommen = false;
     for (let i = 0; i < Math.min(rows.length, 30); i++) {
       const r = rows[i] || [];
       const dt = [];
-      r.forEach((c, j) => { const d = istDatum(c); if (d) dt.push([j, d]); });
+      r.forEach((c, j) => { const k = kopfDatum(c, blattName, heute); if (k) { dt.push([j, k.datum]); if (k.angenommen) jahrAngenommen = true; } });
       if (dt.length >= 1) { kopf = i; spalten = dt; break; }
     }
     if (kopf < 0) return { ok: false, fehler: 'kein_wochenplan' };
@@ -51,7 +79,7 @@
       }
     }
     if (zeilen.length > MAX_ZEILEN) return { ok: false, fehler: 'zu_viele_zeilen', anzahl: zeilen.length };
-    return { ok: true, zeilen, tage: spalten.map(([, d]) => d), hinweise };
+    return { ok: true, zeilen, tage: spalten.map(([, d]) => d), hinweise, jahrAngenommen };
   }
 
   // Zeilen prüfen: Datum im Zeitraum, Name und Text vorhanden, keine doppelten Zeilen in derselben Datei.

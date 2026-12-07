@@ -176,7 +176,7 @@
       // Sperre für TEST-Wochenpläne und unklare Sync-Dateien: kein Vergleich, keine Vorschau, keine Übernahme.
       const sperre = C.importSperre(file.name, r.sync);
       if (sperre) return setStatus(sperre, 'fehler');
-      const w = C.wochenplanAusTabelle(r.rows);
+      const w = C.wochenplanAusTabelle(r.rows, r.blatt, new Date());
       if (!w.ok) return setStatus(FEHLER_DATEI[w.fehler] || w.fehler, 'fehler');
       const v = C.validiereZeilen(w.zeilen);
       const z = C.zeitraumFuer(v.von, v.bis);
@@ -186,7 +186,8 @@
       const antwort = await bzRuf('POST', '/app/admin/planning/excel-abgleich', { from: z.von, to: z.bis, wochenplan: v.zeilen });
       const namen = await ladeNamen(z.von, z.bis);
       zustand = { datei: file.name, von: z.von, bis: z.bis, zeilen: v.zeilen, antwort, gruppen: C.abgleichGruppen(antwort), namen, requestId: null, laeuft: false };
-      const hinweise = v.fehler.length ? ` ${v.fehler.length} Zeilen ungültig und nicht berücksichtigt.` : '';
+      const hinweise = (w.jahrAngenommen ? ' Jahr fehlt in der Kopfzeile: Jahr aus der Nähe zum heutigen Datum angenommen, bitte prüfen.' : '')
+        + (v.fehler.length ? ` ${v.fehler.length} Zeilen ungültig und nicht berücksichtigt.` : '');
       setStatus(`Vorschau für „${file.name}“.` + hinweise, v.fehler.length ? 'fehler' : null);
       vorschauRendern();
     } catch (e) {
