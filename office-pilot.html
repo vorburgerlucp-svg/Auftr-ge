@@ -141,6 +141,8 @@ async function bzCall(method,path,body,{binary=false}={}){
   return data;
 }
 function bzAbmelden(){
+  // Server-seitiger Widerruf der Büro-Sitzung (POST /app/office/logout). Fehler werden ignoriert: die lokale Abmeldung gilt in jedem Fall.
+  if(bzSession&&bzSession.token){fetch(BZ_WORKER+'/app/office/logout',{method:'POST',credentials:'omit',keepalive:true,headers:{Authorization:'Bearer '+bzSession.token}}).catch(()=>{});}
   bzGeneration++;window.PilotDocuments?.resetSession();window.PilotPin?.close();bzSession=null;bzDaten={meldungen:[],rapporte:[],unlesbar:0};
   bzRapportSiteId='all';bzRapportAutorId='all';bzMeldung=null;bzRenderRapporte();
   if(window.wochenplanBuero){wochenplanBuero.zuruecksetzen();wochenplanBuero.anzeigen();}
