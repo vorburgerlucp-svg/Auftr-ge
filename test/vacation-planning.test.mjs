@@ -13,28 +13,35 @@ test('existing weekly planner journals changed dates with office ID only when va
  ctx.vacationPlanAudit(state,state.plan,'o1','now');assert.equal(state.planAenderungen.length,1);
  const off={plan:{}};ctx.vacationPlanAudit(off,before,'o1','now');assert.equal(off.planAenderungen,undefined);
 });
-test('repeated Firebase updater never mutates captured local snapshot or duplicates an uncommitted planning journal',async()=>{
+// Historischer Test: Er lief über die Firebase-Root-Transaktion (dbRef.transaction), die in B-SEC-2 entfernt wurde.
+// Angepasst auf den vorgesehenen Worker-Schreibweg POST /app/office/bestand. Fachliche Aussagen bleiben erhalten:
+//   alt: Transaktion schreibt den Serverplan unverändert       -> neu: Plan ist nicht Teil des Bestandsschreibens (neu.plan undefined)
+//   alt: lokale Planänderungen fließen nicht hinein            -> neu: unverändert; Planänderungen laufen über planungSpeichernVorab
+//   alt: zwei Versuche ergeben identische Daten (kein Doppel)  -> neu: zwei Schreibvorgänge mit identischem Körper
+//   alt: lokaler Schnappschuss bleibt unverändert              -> neu: unverändert
+test('repeated office stock write never mutates captured local snapshot or duplicates an uncommitted planning journal',async()=>{
  const audit=html.match(/\/\/ BEGIN VACATION PLAN AUDIT\r?\n([\s\S]*?)\/\/ END VACATION PLAN AUDIT/)[1];
- const source=html.slice(html.indexOf('async function syncMergeSpeichern('),html.indexOf('function save(opts) {'));
+ const source=html.slice(html.indexOf('async function officeBestandTransaktion(doVerify) {'),html.indexOf('\nfunction save(opts) {'));
  const remote={ferienAntraege:[{id:'f1'}],plan:{'2026-11-30':{x:{maId:'m1',bsId:'s'}}},_ts:1};
- const local=structuredClone(remote);local.plan['2026-11-30']={};const attempts=[];
+ const local=structuredClone(remote);local.plan['2026-11-30']={};const requests=[];
  const copy=x=>JSON.parse(JSON.stringify(x));
  // Zeitstempel (_ts = Date.now()) festhalten: beide Versuche sollen denselben Stand ergeben, nicht von der Uhr abhängen.
  const FIXED_NOW=1796582638919;
  class FixedDate extends Date{static now(){return FIXED_NOW;}}
- const ctx=vm.createContext({Date:FixedDate,state:local,syncBase:copy(remote),currentLoginUser:{id:'o1'},stripLargeData:copy,syncKopie:copy,
-  syncKanon:x=>JSON.stringify(x),syncMergeStand:(_,l)=>({merged:l,konflikte:[],geaendert:true}),syncStandUebernehmen(){},renderAll(){},console,
+ const ctx=vm.createContext({Date:FixedDate,state:local,syncBase:copy(remote),bzSession:{token:'t'},currentLoginUser:{id:'o1'},stripLargeData:copy,syncKopie:copy,
+  syncKanon:x=>JSON.stringify(x),syncMergeStand:(_,l)=>({merged:l,konflikte:[],geaendert:true}),syncStandUebernehmen(){},renderAll(){},console,PLAN_GRUND_TEXT:{},
   planungSpeichernVorab:async()=>({ok:true,angewendet:[],abgelehnt:[]}),
-  dbRef:{transaction:async updater=>{const first=updater(JSON.stringify(remote));attempts.push(JSON.parse(first));const last=updater(JSON.stringify(remote));attempts.push(JSON.parse(last));return {committed:true,snapshot:{val:()=>last}};}}
+  bzCall:async(methode,pfad,body)=>{ requests.push({methode,pfad,body:copy(body)}); return {ok:true,stand:copy(remote)}; }
  });
- vm.runInContext(audit+'\n'+source,ctx);await ctx.syncMergeSpeichern(false);
- // Seit dem Planungsweg (97a0b6d) laufen Planänderungen über planungSpeichernVorab, nicht über die Bestandstransaktion.
- // Gültige Regel: Die Transaktion schreibt den Serverplan unverändert, lokale Planänderungen fließen nicht hinein,
- // Wiederholungen sind identisch (kein doppeltes Journal) und der lokale Schnappschuss bleibt unverändert.
- assert.equal(attempts.length,2);
- assert.deepEqual(attempts[0].plan,remote.plan);
- assert.equal(attempts[0].planAenderungen,undefined);
- assert.deepEqual(attempts[1],attempts[0]);
+ vm.runInContext(audit+'\n'+source,ctx);
+ await ctx.syncMergeSpeichern(false);
+ await ctx.syncMergeSpeichern(false);
+ assert.equal(requests.length,2);
+ assert.ok(requests.every(r=>r.pfad==='/app/office/bestand'&&r.methode==='POST'));
+ assert.equal(requests[0].body.neu.plan,undefined);
+ assert.equal(requests[0].body.neu.planAenderungen,undefined);
+ assert.deepEqual(requests[1],requests[0]);
+ assert.deepEqual(remote.plan,{'2026-11-30':{x:{maId:'m1',bsId:'s'}}});
  assert.equal(local.planAenderungen,undefined);
  assert.deepEqual(local.plan['2026-11-30'],{});
 });

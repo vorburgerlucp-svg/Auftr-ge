@@ -953,7 +953,7 @@
       <button class="btn btn-secondary" onclick="document.getElementById('import-file-input').click()">⬆ Backup importieren (JSON)</button>
       <input type="file" id="import-file-input" accept=".json" style="display:none" onchange="importData(event)">
     </div>
-    <div style="font-size:12px;color:var(--muted)">Export speichert den kompletten Datenbestand (Artikel, Mitarbeiter, Fahrzeuge, Wochenplan). Import überschreibt den aktuellen Stand.</div>
+    <div style="font-size:12px;color:var(--muted)">Export speichert den kompletten Datenbestand (Artikel, Mitarbeiter, Fahrzeuge, Wochenplan). Import ersetzt den Bestand. Vor dem Import wird ein Planungsunterschied angezeigt und abgefragt; abgelehnte Planeinträge werden gemeldet.</div>
   </div>
   <div class="card" style="margin-bottom:16px">
     <div style="font-weight:700;margin-bottom:12px">🤖 Claude API (für PDF-Scan Import)</div>
@@ -3380,17 +3380,20 @@ let saveKette = Promise.resolve();
 // Ein Speichervorgang (läuft seriell hinter save()): frischer lokaler Schnappschuss → Transaktion mit Merge.
 // Planänderungen gehen vor dem Bestandsschreiben über den geschützten Planungsweg. Abgelehnte Einsätze werden
 // gesichert, der Serverstand der betroffenen Tage übernommen. Bei Netzfehler bleibt der Entwurf in der Warteschlange.
+// Begründungen des Planungsservers in Klartext (B-DATA-1: abgelehnte Einsätze werden dem Büro angezeigt).
+const PLAN_GRUND_TEXT = { exists_on_server: 'auf dem Server bereits belegt', deleted_on_server: 'auf dem Server bereits entfernt', changed_on_server: 'inzwischen von jemand anderem geändert', forbidden: 'keine Berechtigung', client_veraltet: 'Programmversion veraltet', network: 'Verbindung unterbrochen', nicht_gesendet: 'nicht gesendet' };
 async function planungSpeichernVorab() {
-  // Ohne bekannten Planstand (Basis fehlt) werden keine Planänderungen gesendet: sonst gälte jeder Einsatz des
-  // veralteten Tabs als neue Änderung und würde einen entfernten Einsatz wiederherstellen.
-  if (!syncBase || syncBase.plan === undefined) return { ok: true, angewendet: [], abgelehnt: [], ohneBasis: true };
+  // Ohne geladenen Stand (syncBase fehlt) ist die Basis unbekannt: dann werden keine Planänderungen gesendet.
+  // Ein fehlender plan-Schlüssel im Serverstand bedeutet dagegen "kein Einsatz" und ist eine gültige Basis.
+  if (!syncBase) return { ok: true, angewendet: [], abgelehnt: [], ohneBasis: true };
   if (!state.plan) state.plan = {};
   const basis = syncBase.plan || {};
   const diff = planDifferenz(basis, state.plan || {});
   if (!diff.length) { planWarteschlangeLeeren(); return { ok: true, angewendet: [], abgelehnt: [] }; }
   const r = await planDifferenzAnwenden(diff);
   // Nur Übertragungsfehler bleiben als Warteschlange erhalten. Abgelehnte oder nicht berechtigte Änderungen werden gesichert.
-  const netz = (r.abgelehnt || []).every(a => a.grund === 'network' || a.grund === 'nicht_gesendet');
+  // Ganze Anfrage fehlgeschlagen (r.ok false, z. B. Sitzung abgelaufen oder Programmversion veraltet): nichts wurde gesendet.
+  const netz = !r.ok || (r.abgelehnt || []).every(a => a.grund === 'network' || a.grund === 'nicht_gesendet');
   if (!r.ok && netz) { planWarteschlangeSetzen(diff); return { ok: false, netz: true, angewendet: [], abgelehnt: r.abgelehnt || [] }; }
   planWarteschlangeLeeren();
   const ausstehend = {};
@@ -3407,6 +3410,11 @@ async function planungSpeichernVorab() {
 async function officeBestandTransaktion(doVerify) {
   const vorab = await planungSpeichernVorab();
   if (vorab.netz) return { ok: false, verified: false, grund: 'planung_nicht_gesendet', konflikte: [], teilweise: false, error: new Error('Planänderung nicht übertragen – in der Warteschlange gesichert') };
+  // Ohne geladenen Planstand dürfen Planänderungen nicht stillschweigend verloren gehen: ehrlicher Fehler statt Erfolg.
+  if (vorab.ohneBasis && Object.keys(state.plan || {}).length) return { ok: false, verified: false, grund: 'planstand_unbekannt', konflikte: [], teilweise: false, error: new Error('Planstand nicht geladen – Planänderungen wurden nicht gespeichert. Bitte Seite neu laden.') };
+  // Abgelehnte Einsätze (Server hat sie nicht übernommen) werden sofort angezeigt und am Ende als Fehler gemeldet.
+  const planAbgelehnt = vorab.abgelehnt || [];
+  if (planAbgelehnt.length) { try { toast('Planänderung NICHT übernommen', planAbgelehnt.length + ' Einsatz/Einsätze abgelehnt (' + planAbgelehnt.slice(0, 3).map(a => a.date + ': ' + (PLAN_GRUND_TEXT[a.grund] || a.grund || 'abgelehnt')).join(', ') + '). Bitte in der Wochenplanung prüfen und neu eintragen.', '⚠️'); } catch (_) {} }
   // Plan und Planänderungen gehören dem Planungsweg und werden nie im Bestand übertragen.
   const bereinige = o => { const k = syncKopie(o || {}); delete k._ts; delete k.plan; delete k.planAenderungen; return k; };
   let lokal = bereinige(stripLargeData(state));
@@ -3425,7 +3433,10 @@ async function officeBestandTransaktion(doVerify) {
     catch (e) {
       if (!(e && e.code === 'version_conflict') || versuch === 2) return { ok: false, error: e, grund: (e && e.code) || 'nicht_gesendet', konflikte, teilweise: false };
       let remoteStand = e.aktuell || null;
-      if (!remoteStand) { const g = await bzCall('GET', '/app/office/bestand'); remoteStand = g && g.stand; }
+      if (!remoteStand) {
+        try { const g = await bzCall('GET', '/app/office/bestand'); remoteStand = g && g.stand; }
+        catch (_) { return { ok: false, verified: false, grund: 'version_conflict', konflikte, teilweise: false, error: e }; }
+      }
       if (!remoteStand) return { ok: false, grund: 'keine_antwort', konflikte, teilweise: false };
       const remoteTs = Number(remoteStand._ts) || 0;
       const remote = bereinige(remoteStand);
@@ -3442,6 +3453,10 @@ async function officeBestandTransaktion(doVerify) {
   if (stand._ts) state._ts = stand._ts;
   syncBase = syncKopie(Object.assign({}, stand, { plan: syncKopie(state.plan || {}) }));
   if (konflikte.length) { try { toast('Parallele Änderung', konflikte.length + ' Änderung(en) NICHT übernommen, weil jemand anderes dieselbe Stelle geändert hat (Server-Stand bleibt).', '⚠️'); } catch (_) {} }
+  if (planAbgelehnt.length) {
+    // Bestand ist gespeichert, die Planänderung aber nicht: das darf nicht als Erfolg gemeldet werden.
+    return { ok: false, verified: false, grund: 'planung_abgelehnt', abgelehnt: planAbgelehnt, konflikte, gemerged, teilweise: true, error: new Error(planAbgelehnt.length + ' Planänderung(en) abgelehnt und nicht gespeichert') };
+  }
   return { ok: true, verified: !!doVerify, nachgeaendert: false, gemerged, konflikte, teilweise: konflikte.length > 0 };
 }
 async function syncMergeSpeichern(doVerify) {
@@ -12625,7 +12640,15 @@ function importData(e) {
   const r = new FileReader();
   r.onload = ev => {
     try {
-      state = JSON.parse(ev.target.result);
+      const neuState = JSON.parse(ev.target.result);
+      // B-DATA-1: Planungsdaten werden nie still ersetzt. Vor dem Import wird der Planunterschied angezeigt.
+      const importPlan = (neuState.plan && typeof neuState.plan === 'object') ? neuState.plan : {};
+      const dif = planDifferenz((syncBase && syncBase.plan) || {}, importPlan);
+      const entfallen = dif.filter(c => c.value === null).length;
+      const neuEintraege = dif.filter(c => c.expected === null && c.value !== null).length;
+      const geaendert = dif.length - entfallen - neuEintraege;
+      if (dif.length && !confirm('Planungsdaten im Import: ' + neuEintraege + ' neu, ' + geaendert + ' geändert, ' + entfallen + ' würden entfernt.\n\nDer Server übernimmt nur Einträge, deren Stand noch passt. Abgelehnte Einträge werden angezeigt und nicht stillschweigend übernommen.\n\nImport fortsetzen?')) { toast('Import abgebrochen', 'Keine Daten geändert', '↩️'); return; }
+      state = neuState;
       state._ts = Date.now();
       markFirebaseSynced();
       // Schlanke Daten nach localStorage (72KB statt 29MB), Docs nach IndexedDB
@@ -14003,7 +14026,7 @@ function printBaustatus(bauId) {
 
 <button id="btn-force-save" onclick="forceSave()"
   style="position:fixed;bottom:20px;right:24px;z-index:9998;background:var(--green,#4be88a);color:#0f1117;border:none;border-radius:12px;padding:10px 18px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4);display:flex;align-items:center;gap:6px"
-  title="Änderungen jetzt zu Firebase speichern">
+  title="Änderungen jetzt auf den Büro-Server speichern (mit Versionsprüfung, ohne fremde Änderungen zu überschreiben)">
   💾 Speichern
 </button>
 <script>
