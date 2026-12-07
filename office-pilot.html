@@ -68,6 +68,14 @@ main{max-width:1500px}
 .kd-dok-info{display:flex;flex-direction:column;min-width:0}.kd-dok-name{font-weight:600;font-size:.88rem;overflow-wrap:anywhere}
 .kd-dok-laden{white-space:nowrap}
 .kd-upload{display:flex;flex-direction:column;gap:6px;border:1px dashed #b9cfc3;border-radius:8px;padding:8px;margin-bottom:8px}.kd-upload h4{margin:0}.kd-upload input[type=file],.kd-upload select{font-size:.85rem}.kd-upload-start{align-self:flex-start}.kd-upload-ok{color:#2f5f4b}
+.kd-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.kd-foto{display:flex;flex-direction:column;gap:2px;border:1px solid #e3ebe6;border-radius:8px;padding:4px;background:#fff;text-align:left;cursor:zoom-in}
+.kd-foto img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:#eef4f0}
+.kd-foto-fehler img{opacity:.3}
+.kd-lupe{position:fixed;inset:0;background:rgba(10,20,15,.72);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
+.kd-lupe-karte{background:#fff;border-radius:12px;max-width:min(960px,100%);max-height:100%;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.kd-lupe-kopf{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kd-lupe-bild{max-width:100%;height:auto;border-radius:8px}
 @media (max-width:900px){.kd-layout{grid-template-columns:1fr}}
 </style>
 </head>

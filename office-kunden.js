@@ -250,11 +250,18 @@
     const dokSek = el('section', null, 'kd-abschnitt');
     dokSek.appendChild(el('h4', 'Dokumente'));
     const dokInhalt = el('div', 'Lade Dokumente …', 'notice');
-    dokSek.appendChild(kdUploadFormular(b, () => kdDokumenteLaden(b, dokInhalt)));
+    dokSek.appendChild(kdUploadFormular(b, () => { kdDokumenteLaden(b, dokInhalt); kdFotosLaden(b, fotoInhalt); }, false));
     dokSek.appendChild(dokInhalt);
     aside.appendChild(dokSek);
     kdDokumenteLaden(b, dokInhalt);
-    aside.appendChild(el('p', 'Fotos, Rapporte, Nachrichten und Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
+    const fotoSek = el('section', null, 'kd-abschnitt');
+    fotoSek.appendChild(el('h4', 'Fotos'));
+    fotoSek.appendChild(kdUploadFormular(b, () => { kdDokumenteLaden(b, dokInhalt); kdFotosLaden(b, fotoInhalt); }, true));
+    const fotoInhalt = el('div', 'Lade Fotos …', 'notice');
+    fotoSek.appendChild(fotoInhalt);
+    aside.appendChild(fotoSek);
+    kdFotosLaden(b, fotoInhalt);
+    aside.appendChild(el('p', 'Rapporte, Nachrichten und Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
   }
 
   // Büro-Upload über die bestehende Batch-Pipeline: create → file (je Datei) → confirm mit der gewählten Baustelle.
@@ -289,13 +296,13 @@
     return 'req-' + Array.from(bytes, x => x.toString(16).padStart(2, '0')).join('');
   }
 
-  function kdUploadFormular(b, nachErfolg) {
+  function kdUploadFormular(b, nachErfolg, nurFotos) {
     const wrap = el('form', null, 'kd-upload');
-    wrap.appendChild(el('h4', 'Dokumente hochladen'));
+    wrap.appendChild(el('h4', nurFotos ? 'Fotos hochladen' : 'Dokumente hochladen'));
     const eingabe = document.createElement('input');
     eingabe.type = 'file';
     eingabe.multiple = true;
-    eingabe.accept = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg';
+    eingabe.accept = nurFotos ? '.png,.jpg,.jpeg,image/png,image/jpeg' : '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg';
     eingabe.name = 'dateien';
     eingabe.setAttribute('aria-label', 'Dateien auswählen');
     wrap.appendChild(eingabe);
@@ -323,7 +330,7 @@
       if (dateien.length > UPLOAD_MAX_ANZAHL) { status.className = 'wp-fehler'; status.textContent = kdUploadMeldung('batch_too_large'); return; }
       const zuGross = dateien.find(f => f.size > UPLOAD_MAX_DATEI);
       if (zuGross) { status.className = 'wp-fehler'; status.textContent = '„' + zuGross.name + '“ ist grösser als 8 MB.'; return; }
-      if (dateien.some(f => !UPLOAD_TYPEN.includes(f.type))) { status.className = 'wp-fehler'; status.textContent = kdUploadMeldung('invalid_manifest'); return; }
+      if (dateien.some(f => !UPLOAD_TYPEN.includes(f.type) || (nurFotos && !f.type.startsWith('image/')))) { status.className = 'wp-fehler'; status.textContent = kdUploadMeldung('invalid_manifest'); return; }
       if (dateien.reduce((s, f) => s + f.size, 0) > UPLOAD_MAX_GESAMT) { status.className = 'wp-fehler'; status.textContent = kdUploadMeldung('batch_too_large'); return; }
 
       const signatur = JSON.stringify({ b: b.id, k: sicht.value, d: dateien.map(f => [f.name, f.size, f.type]) });
@@ -356,7 +363,7 @@
         kdOffenerStapel = null;
         eingabe.value = '';
         status.className = 'notice kd-upload-ok';
-        status.textContent = dateien.length + (dateien.length === 1 ? ' Datei' : ' Dateien') + ' hochgeladen und der Baustelle zugeordnet.';
+        status.textContent = dateien.length + (dateien.length === 1 ? (nurFotos ? ' Foto' : ' Datei') : (nurFotos ? ' Fotos' : ' Dateien')) + ' hochgeladen und der Baustelle zugeordnet.';
         nachErfolg();
       } catch (e) {
         if (e && e.code === 'session_changed') return;
@@ -370,6 +377,113 @@
       }
     };
     return wrap;
+  }
+
+  // Fotos der Baustelle aus den Stapeln (GET /app/admin/batches/fotos). Vorschau lädt die Bilder über die API (mit Anmeldung).
+  const fotoUrls = new Map();
+  let fotoLupe = null;
+  function fotoSchluessel(f) { return f.id + ':' + f.index; }
+  function fotoDatum(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    return new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', dateStyle: 'short', timeStyle: 'short' }).format(d);
+  }
+  async function fotoBlob(b, f, modus) {
+    const q = '?siteId=' + encodeURIComponent(b.id) + '&id=' + encodeURIComponent(f.id) + '&index=' + encodeURIComponent(f.index) + (modus ? '&modus=' + modus : '');
+    return bzCall('GET', '/app/admin/batches/foto' + q, undefined, { binary: true });
+  }
+  function kdLupeSchliessen() {
+    if (fotoLupe) { fotoLupe.remove(); fotoLupe = null; document.removeEventListener('keydown', kdLupeEsc); }
+  }
+  function kdLupeEsc(ev) { if (ev.key === 'Escape') kdLupeSchliessen(); }
+  async function kdLupeOeffnen(b, f) {
+    kdLupeSchliessen();
+    const hülle = el('div', null, 'kd-lupe');
+    hülle.setAttribute('role', 'dialog');
+    hülle.setAttribute('aria-label', 'Foto ' + f.fileName);
+    const karte = el('div', null, 'kd-lupe-karte');
+    const kopf = el('div', null, 'kd-lupe-kopf');
+    kopf.appendChild(el('strong', f.fileName));
+    const schliessen = el('button', 'Schliessen', 'wp-btn'); schliessen.type = 'button'; schliessen.onclick = kdLupeSchliessen;
+    kopf.appendChild(schliessen);
+    karte.appendChild(kopf);
+    const bild = el('p', 'Lade Bild …', 'notice');
+    karte.appendChild(bild);
+    const info = [fotoDatum(f.erfasstAm), f.erfasstVon, f.kategorie ? dokumentKategorieText(f.kategorie) : null, f.breite && f.hoehe ? f.breite + ' × ' + f.hoehe + ' px' : null].filter(Boolean).join(' · ');
+    karte.appendChild(el('p', info, 'kd-meta'));
+    const dl = el('button', 'Original herunterladen', 'wp-btn'); dl.type = 'button';
+    dl.onclick = async () => {
+      try {
+        const blob = await fotoBlob(b, f, 'download');
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = f.fileName || 'foto';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (e) { if (e && e.code !== 'session_changed') dl.textContent = 'Fehlgeschlagen'; }
+    };
+    karte.appendChild(dl);
+    hülle.appendChild(karte);
+    hülle.onclick = ev => { if (ev.target === hülle) kdLupeSchliessen(); };
+    document.body.appendChild(hülle);
+    document.addEventListener('keydown', kdLupeEsc);
+    fotoLupe = hülle;
+    try {
+      const url = await fotoUrl(b, f);
+      if (fotoLupe !== hülle) return;
+      const img = document.createElement('img');
+      img.src = url; img.alt = f.fileName; img.className = 'kd-lupe-bild';
+      bild.replaceWith(img);
+    } catch (e) {
+      if (fotoLupe === hülle && !(e && e.code === 'session_changed')) bild.textContent = 'Das Bild konnte nicht geladen werden.';
+    }
+  }
+  async function fotoUrl(b, f) {
+    const key = fotoSchluessel(f);
+    if (!fotoUrls.has(key)) {
+      const blob = await fotoBlob(b, f);
+      fotoUrls.set(key, URL.createObjectURL(blob));
+    }
+    return fotoUrls.get(key);
+  }
+  async function kdFotosLaden(b, inhalt) {
+    const aktuell = () => kdAuswahl === b.id && inhalt.isConnected;
+    try {
+      const r = await bzCall('GET', '/app/admin/batches/fotos?siteId=' + encodeURIComponent(b.id));
+      if (!aktuell()) return;
+      inhalt.textContent = '';
+      inhalt.className = '';
+      if (!r.fotos.length) { inhalt.className = 'notice'; inhalt.textContent = 'Keine Fotos hinterlegt.'; return; }
+      const raster = el('div', null, 'kd-fotos');
+      const beobachter = typeof IntersectionObserver === 'function' ? new IntersectionObserver((eintraege, obs) => {
+        for (const e of eintraege) {
+          if (!e.isIntersecting) continue;
+          obs.unobserve(e.target);
+          const img = e.target.querySelector('img');
+          const f = e.target.__foto;
+          fotoUrl(b, f).then(url => { img.src = url; }).catch(() => { e.target.classList.add('kd-foto-fehler'); });
+        }
+      }, { root: inhalt.closest('.kd-abschnitt') || null, rootMargin: '120px' }) : null;
+      for (const f of r.fotos) {
+        const kachel = el('button', null, 'kd-foto');
+        kachel.type = 'button';
+        kachel.__foto = f;
+        const img = document.createElement('img');
+        img.alt = f.fileName;
+        img.loading = 'lazy';
+        kachel.appendChild(img);
+        kachel.appendChild(el('span', dokumentKategorieText(f.kategorie) + (fotoDatum(f.erfasstAm) ? ' · ' + fotoDatum(f.erfasstAm) : ''), 'kd-meta'));
+        if (f.erfasstVon) kachel.appendChild(el('span', f.erfasstVon, 'kd-meta'));
+        kachel.onclick = () => kdLupeOeffnen(b, f);
+        raster.appendChild(kachel);
+        if (beobachter) beobachter.observe(kachel); else fotoUrl(b, f).then(url => { img.src = url; }).catch(() => {});
+      }
+      inhalt.appendChild(raster);
+    } catch (e) {
+      if (!aktuell() || (e && e.code === 'session_changed')) return;
+      inhalt.className = 'wp-fehler';
+      inhalt.textContent = 'Fotos konnten nicht geladen werden. Bitte erneut versuchen.';
+    }
   }
 
   // Dokumente der Baustelle (GET /app/admin/baustellen/:id/dokumente). Nur sichtbare Kategorien, Download über die API.
