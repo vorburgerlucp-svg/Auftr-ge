@@ -279,6 +279,12 @@
     aufSek.appendChild(aufInhalt);
     aside.appendChild(aufSek);
     kdAufgabenLaden(b, aufInhalt);
+    const einSek = el('section', null, 'kd-abschnitt');
+    einSek.appendChild(el('h4', 'Monteure und Fahrzeuge'));
+    const einInhalt = el('div', 'Lade Einsätze …', 'notice');
+    einSek.appendChild(einInhalt);
+    aside.appendChild(einSek);
+    kdEinsaetzeLaden(b, einInhalt);
   }
 
   // Büro-Upload über die bestehende Batch-Pipeline: create → file (je Datei) → confirm mit der gewählten Baustelle.
@@ -619,6 +625,56 @@
       if (!aktuell() || (e && e.code === 'session_changed')) return;
       inhalt.className = 'wp-fehler';
       inhalt.textContent = 'Aufgaben konnten nicht geladen werden. Bitte erneut versuchen.';
+    }
+  }
+
+  // Einsätze der Baustelle (Monteure und Fahrzeuge) aus dem bestehenden Planstand (GET /app/admin/planning).
+  // Nur Anzeige: Zuordnung wird in der Wochenplanung geändert. Keine Angaben werden ergänzt.
+  async function kdEinsaetzeLaden(b, inhalt) {
+    const aktuell = () => kdAuswahl === b.id && inhalt.isConnected;
+    try {
+      const plan = await bzCall('GET', '/app/admin/planning?from=' + kdHeuteMinus(-7) + '&to=' + kdHeuteMinus(56));
+      if (!aktuell()) return;
+      const namen = new Map((plan.employees || []).map(e => [String(e.id), e.name || String(e.id)]));
+      const eins = (plan.entries || []).filter(x => x.entry && String(x.entry.bsId) === String(b.id))
+        .map(x => ({ datum: x.date, maId: x.entry.maId != null ? String(x.entry.maId) : null, start: x.entry.startzeit || null, ende: x.entry.endzeit || null, fzId: x.entry.fahrzeugId != null ? String(x.entry.fahrzeugId) : null, fzName: x.entry.fahrzeugName || null }))
+        .sort((x, y) => String(x.datum).localeCompare(String(y.datum)));
+      inhalt.textContent = '';
+      inhalt.className = '';
+      inhalt.appendChild(el('p', 'Zeitraum: 7 Tage zurück bis 8 Wochen voraus.', 'notice'));
+      if (!eins.length) { inhalt.appendChild(el('p', 'Keine Einsätze in diesem Zeitraum.', 'notice')); return; }
+      const monteure = new Map();
+      const fahrzeuge = new Map();
+      for (const e of eins) {
+        if (e.maId) { const m = monteure.get(e.maId) || { tage: 0 }; m.tage += 1; m.name = namen.get(e.maId) || 'Mitarbeiter ' + e.maId; monteure.set(e.maId, m); }
+        const fzKey = e.fzId || e.fzName;
+        if (fzKey) { const f = fahrzeuge.get(fzKey) || { tage: 0 }; f.tage += 1; f.name = e.fzName || 'Fahrzeug ' + e.fzId; fahrzeuge.set(fzKey, f); }
+      }
+      const block = (titel, karten) => {
+        const s = el('div', null, 'kd-einsatz-block');
+        s.appendChild(el('h5', titel));
+        if (!karten.size) { s.appendChild(el('p', 'Nicht zugeordnet.', 'kd-meta')); return s; }
+        const ul = el('ul', null, 'kd-rapporte');
+        for (const [, v] of karten) ul.appendChild(el('li', v.name + ' · ' + v.tage + (v.tage === 1 ? ' Einsatztag' : ' Einsatztage'), 'kd-meta'));
+        s.appendChild(ul);
+        return s;
+      };
+      inhalt.appendChild(block('Monteure', monteure));
+      inhalt.appendChild(block('Fahrzeuge', fahrzeuge));
+      const ul = el('ul', null, 'kd-rapporte');
+      for (const e of eins.slice(0, 40)) {
+        const zeit = e.start && e.ende ? e.start + ' – ' + e.ende : null;
+        const wer = (e.maId && (namen.get(e.maId) || 'Mitarbeiter ' + e.maId)) || 'Monteur nicht zugeordnet';
+        const fz = e.fzName || (e.fzId ? 'Fahrzeug ' + e.fzId : 'kein Fahrzeug');
+        ul.appendChild(el('li', rapDatum(e.datum) + ' · ' + wer + (zeit ? ' · ' + zeit : '') + ' · ' + fz, 'kd-meta'));
+      }
+      inhalt.appendChild(el('h5', 'Einsätze'));
+      inhalt.appendChild(ul);
+      if (eins.length > 40) inhalt.appendChild(el('p', 'Die ersten 40 von ' + eins.length + ' Einsätzen werden angezeigt.', 'kd-meta'));
+    } catch (e) {
+      if (!aktuell() || (e && e.code === 'session_changed')) return;
+      inhalt.className = 'wp-fehler';
+      inhalt.textContent = 'Einsätze konnten nicht geladen werden. Bitte erneut versuchen.';
     }
   }
 
