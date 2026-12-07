@@ -3813,7 +3813,7 @@ async function bzCall(method, path, body, {binary = false} = {}) {
   try {
     res = await fetch(BZ_WORKER + path, {
       method,
-      headers: Object.assign({ 'Content-Type': 'application/json' }, bzSession ? { Authorization: 'Bearer ' + bzSession.token } : {}),
+      headers: Object.assign({ 'x-lagertool-protokoll': '2', 'Content-Type': 'application/json' }, bzSession ? { Authorization: 'Bearer ' + bzSession.token } : {}),
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store',
       credentials: 'omit'

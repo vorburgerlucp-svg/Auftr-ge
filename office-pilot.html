@@ -174,7 +174,7 @@ async function bzCall(method,path,body,{binary=false}={}){
   const generation=bzGeneration;
   const result=await fetch(BZ_WORKER+path,{
     method,credentials:'omit',cache:'no-store',
-    headers:{...(body!==undefined&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{}),
+    headers:{'x-lagertool-protokoll':'2',...(body!==undefined&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{}),
       ...(bzSession?{Authorization:'Bearer '+bzSession.token}:{})},
     body:body===undefined?undefined:(body instanceof FormData?body:JSON.stringify(body))
   });
