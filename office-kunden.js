@@ -502,6 +502,38 @@
         const meta = [dokumentKategorieText(d.kategorie), d.dokumentart, d.seiten ? d.seiten + ' S.' : null].filter(Boolean).join(' · ');
         info.appendChild(el('span', meta, 'kd-meta'));
         li.appendChild(info);
+        const sicht = document.createElement('select');
+        sicht.className = 'kd-dok-sicht';
+        sicht.setAttribute('aria-label', 'Sichtbarkeit von ' + (d.fileName || 'Dokument'));
+        for (const [wert, text] of [['baustelle', 'Baustelle'], ['intern', 'Nur Büro'], ['persoenlich', 'Persönlich']]) {
+          const o = document.createElement('option');
+          o.value = wert;
+          o.textContent = text;
+          sicht.appendChild(o);
+        }
+        sicht.value = KATEGORIE_TEXT[d.kategorie] ? d.kategorie : 'intern';
+        const sichtMeldung = el('span', null, 'kd-meta kd-sicht-meldung');
+        sichtMeldung.setAttribute('role', 'status');
+        sicht.onchange = async () => {
+          const neu = sicht.value;
+          sicht.disabled = true;
+          sichtMeldung.className = 'kd-meta kd-sicht-meldung';
+          sichtMeldung.textContent = 'Wird gespeichert …';
+          try {
+            await bzCall('POST', '/app/admin/batches/kategorie', { siteId: String(b.id), dokumentId: d.id, kategorie: neu });
+            d.kategorie = neu;
+            sichtMeldung.textContent = 'Sichtbarkeit gespeichert.';
+          } catch (e) {
+            if (e && e.code === 'session_changed') return;
+            sicht.value = d.kategorie;
+            sichtMeldung.className = 'wp-fehler kd-sicht-meldung';
+            sichtMeldung.textContent = e && e.code === 'forbidden' ? 'Nur das Büro darf die Sichtbarkeit ändern.' : 'Sichtbarkeit konnte nicht geändert werden. Bitte erneut versuchen.';
+          } finally {
+            sicht.disabled = false;
+          }
+        };
+        info.appendChild(sicht);
+        info.appendChild(sichtMeldung);
         const knopf = el('button', 'Herunterladen', 'wp-btn kd-dok-laden');
         knopf.type = 'button';
         knopf.onclick = async () => {
