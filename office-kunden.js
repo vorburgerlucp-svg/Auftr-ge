@@ -386,7 +386,20 @@
   }
 
   // Arbeitsrapporte der Baustelle (GET /app/admin/rapporte?siteId=). Zusammenfassung je Rapport, Details auf Klick.
-  const RAP_FELDER = [['Zeit', r => r.timeStart && r.timeEnd ? r.timeStart + ' – ' + r.timeEnd : null], ['Pause', r => r.breakMinutes != null ? r.breakMinutes + ' min' : null], ['Stunden gesamt', r => r.totalHours != null ? String(r.totalHours) : null], ['Material', r => r.materialUsed], ['Probleme', r => r.issues], ['Mehrarbeit', r => r.extraWork], ['Notizen', r => r.notes], ['Eingereicht', r => fotoDatum(r.submittedAt)]];
+  // Stunden: gespeicherter Wert, sonst aus Zeitangaben und Pause berechnet (wie bei der Eingabe).
+  function rapStunden(r) {
+    if (r.totalHours != null) return r.totalHours;
+    const m = /^(\d{1,2}):(\d{2})$/;
+    const a = m.exec(r.timeStart || ''), b = m.exec(r.timeEnd || '');
+    if (!a || !b) return null;
+    const min = (+b[1] * 60 + +b[2]) - (+a[1] * 60 + +a[2]) - (r.breakMinutes || 0);
+    return min > 0 ? Math.round(min / 6) / 10 : null;
+  }
+  function rapDatum(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? m[3] + '.' + m[2] + '.' + m[1] : (iso || '–');
+  }
+  const RAP_FELDER = [['Zeit', r => r.timeStart && r.timeEnd ? r.timeStart + ' – ' + r.timeEnd : null], ['Pause', r => r.breakMinutes != null ? r.breakMinutes + ' min' : null], ['Stunden gesamt', r => rapStunden(r) != null ? String(rapStunden(r)) + ' h' : null], ['Material', r => r.materialUsed], ['Probleme', r => r.issues], ['Mehrarbeit', r => r.extraWork], ['Notizen', r => r.notes], ['Eingereicht', r => fotoDatum(r.submittedAt)]];
   async function kdRapporteLaden(b, inhalt) {
     const aktuell = () => kdAuswahl === b.id && inhalt.isConnected;
     try {
@@ -403,8 +416,9 @@
         const kopf = el('button', null, 'kd-rapport-kopf');
         kopf.type = 'button';
         kopf.setAttribute('aria-expanded', 'false');
-        kopf.appendChild(el('span', fotoDatum(rap.datum ? rap.datum + 'T12:00:00' : null) || rap.datum || '–', 'kd-dok-name'));
-        kopf.appendChild(el('span', (rap.autorName || 'Unbekannt') + (rap.totalHours != null ? ' · ' + rap.totalHours + ' h' : ''), 'kd-meta'));
+        kopf.appendChild(el('span', rapDatum(rap.datum), 'kd-dok-name'));
+        const std = rapStunden(rap);
+        kopf.appendChild(el('span', (rap.autorName || 'Name nicht hinterlegt') + (std != null ? ' · ' + std + ' h' : ''), 'kd-meta'));
         if (rap.workPerformed) kopf.appendChild(el('span', rap.workPerformed.length > 90 ? rap.workPerformed.slice(0, 90) + '…' : rap.workPerformed, 'kd-meta'));
         li.appendChild(kopf);
         const details = el('dl', null, 'kd-stamm kd-rapport-details');
