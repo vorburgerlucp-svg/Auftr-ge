@@ -104,3 +104,23 @@ test('Versionskonflikt erhält eine verständliche Meldung mit Handlungsanweisun
   assert.match(m, /inzwischen von einer anderen Person geändert/);
   assert.match(m, /erneut öffnen/);
 });
+
+const { konfliktZusammenfuehren } = require('../office-kunden.js');
+
+test('Konflikt: eigene Änderung bleibt, unveränderte Felder übernehmen den aktuellen Stand', () => {
+  const alt = { kundeTelefon: '079 000', name: 'Alt', notiz: 'x' };
+  const aktuell = { kundeTelefon: '079 111 22 33', name: 'Alt', notiz: 'neu von A' };
+  const eigene = { kundeTelefon: '0170 999', name: 'Alt', notiz: 'x' };
+  const { werte, hinweise } = konfliktZusammenfuehren(alt, aktuell, eigene, ['kundeTelefon', 'name', 'notiz']);
+  assert.equal(werte.kundeTelefon, '0170 999');
+  assert.equal(werte.notiz, 'neu von A');
+  assert.equal(werte.name, 'Alt');
+  assert.deepEqual(hinweise.map(h => h.feld), ['kundeTelefon', 'notiz']);
+  assert.equal(hinweise[0].aktuell, '079 111 22 33');
+  assert.equal(hinweise[0].eigene, '0170 999');
+});
+
+test('Konflikt ohne Abweichungen: keine Hinweise', () => {
+  const { hinweise } = konfliktZusammenfuehren({ a: '1' }, { a: '1' }, { a: '1' }, ['a']);
+  assert.deepEqual(hinweise, []);
+});

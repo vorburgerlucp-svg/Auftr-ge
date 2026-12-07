@@ -89,7 +89,22 @@
     return map[code] || 'Speichern fehlgeschlagen. Bitte erneut versuchen.';
   }
 
-  const api = { ansichtZeilen, zeitraumText, dublettenAnzeige, kundenAenderung, kundenPflichtFehlt, kundenFehlerText };
+  // Versionskonflikt: eigene Eingaben bleiben, Felder ohne eigene Änderung übernehmen den aktuellen Stand.
+  // Liefert die zusammengeführten Werte und die Felder, die eine andere Person geändert hat (zur Anzeige).
+  function konfliktZusammenfuehren(alt, aktuell, eingaben, felder) {
+    const werte = {};
+    const hinweise = [];
+    for (const f of felder) {
+      const a = String(alt[f] ?? '');
+      const c = String(aktuell[f] ?? '');
+      const e = String(eingaben[f] ?? '');
+      if (a !== c) hinweise.push({ feld: f, aktuell: c, eigene: e });
+      werte[f] = e !== a ? e : c;
+    }
+    return { werte, hinweise };
+  }
+
+  const api = { ansichtZeilen, zeitraumText, dublettenAnzeige, kundenAenderung, kundenPflichtFehlt, kundenFehlerText, konfliktZusammenfuehren };
   global.officeKunden = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 
@@ -279,6 +294,27 @@
     abbrechen.onclick = () => { aside.textContent = ''; if (b) kdDetail(b, kdPlan.get(b.id)); };
     form.appendChild(abbrechen);
     form.appendChild(meldung);
+    // Nach einem Versionskonflikt: aktuellen Stand laden, eigene Eingaben behalten, Hinweis zeigen. Gespeichert wird erst beim erneuten Absenden.
+    async function konfliktStandLaden(eigene) {
+      try {
+        const daten = await bzCall('GET', '/app/admin/kunden');
+        let site = null, stamm = {};
+        for (const k of (daten.kunden || [])) {
+          const t = (k.baustellen || []).find(x => x.id === b.id);
+          if (t) { site = t; stamm = k; break; }
+        }
+        if (!site) { meldung.textContent = 'Dieser Auftrag existiert nicht mehr. Bitte die Ansicht neu laden.'; return; }
+        const aktuell = Object.assign({}, stamm, site);
+        const felderNamen = felder.map(f => f[1]);
+        const { werte: zusammen, hinweise } = konfliktZusammenfuehren(original, aktuell, eigene, felderNamen);
+        for (const inp of form.querySelectorAll('input')) inp.value = zusammen[inp.name] ?? '';
+        Object.assign(original, aktuell);
+        const liste = hinweise.length ? hinweise.map(h => h.feld + ': aktuell „' + h.aktuell + '“, Ihre Eingabe „' + h.eigene + '“').join(' · ') : 'keine Abweichungen';
+        meldung.textContent = 'Der Datensatz wurde inzwischen geändert (aktueller Stand, Version ' + (aktuell.version ?? 0) + ' übernommen). Ihre Eingaben bleiben stehen. Bitte prüfen und erneut speichern. ' + liste;
+      } catch (e2) {
+        meldung.textContent = kundenFehlerText(e2 && e2.code);
+      }
+    }
     form.onsubmit = async ev => {
       ev.preventDefault();
       const werte = {};
@@ -296,6 +332,7 @@
         await kdLaden();
       } catch (e) {
         knopf.disabled = false;
+        if (!neu && e && e.code === 'version_konflikt') { await konfliktStandLaden(werte); return; }
         meldung.textContent = kundenFehlerText(e && e.code);
       }
     };
