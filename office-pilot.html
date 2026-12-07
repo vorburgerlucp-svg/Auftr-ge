@@ -67,6 +67,7 @@ main{max-width:1500px}
 .kd-dokument{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid #e3ebe6;border-radius:8px;padding:6px 8px}
 .kd-dok-info{display:flex;flex-direction:column;min-width:0}.kd-dok-name{font-weight:600;font-size:.88rem;overflow-wrap:anywhere}
 .kd-dok-laden{white-space:nowrap}
+.kd-upload{display:flex;flex-direction:column;gap:6px;border:1px dashed #b9cfc3;border-radius:8px;padding:8px;margin-bottom:8px}.kd-upload h4{margin:0}.kd-upload input[type=file],.kd-upload select{font-size:.85rem}.kd-upload-start{align-self:flex-start}.kd-upload-ok{color:#2f5f4b}
 @media (max-width:900px){.kd-layout{grid-template-columns:1fr}}
 </style>
 </head>
@@ -132,9 +133,9 @@ async function bzCall(method,path,body,{binary=false}={}){
   const generation=bzGeneration;
   const result=await fetch(BZ_WORKER+path,{
     method,credentials:'omit',cache:'no-store',
-    headers:{...(body!==undefined?{'Content-Type':'application/json'}:{}),
+    headers:{...(body!==undefined&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{}),
       ...(bzSession?{Authorization:'Bearer '+bzSession.token}:{})},
-    body:body!==undefined?JSON.stringify(body):undefined
+    body:body===undefined?undefined:(body instanceof FormData?body:JSON.stringify(body))
   });
   if(result.ok&&binary){const blob=await result.blob();if(generation!==bzGeneration||!bzSession)throw {code:'session_changed'};return blob;}
   let data={};try{data=await result.json();}catch{}

@@ -250,10 +250,126 @@
     const dokSek = el('section', null, 'kd-abschnitt');
     dokSek.appendChild(el('h4', 'Dokumente'));
     const dokInhalt = el('div', 'Lade Dokumente …', 'notice');
+    dokSek.appendChild(kdUploadFormular(b, () => kdDokumenteLaden(b, dokInhalt)));
     dokSek.appendChild(dokInhalt);
     aside.appendChild(dokSek);
     kdDokumenteLaden(b, dokInhalt);
     aside.appendChild(el('p', 'Fotos, Rapporte, Nachrichten und Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
+  }
+
+  // Büro-Upload über die bestehende Batch-Pipeline: create → file (je Datei) → confirm mit der gewählten Baustelle.
+  // Bei Abbruch bleibt der offene Stapel im Speicher der Seite; erneutes Hochladen derselben Auswahl setzt ihn fort,
+  // ohne doppelte Speicherung (die Pipeline erkennt bereits übertragene Dateien anhand der Prüfsumme).
+  const UPLOAD_TYPEN = ['application/pdf', 'image/png', 'image/jpeg'];
+  const UPLOAD_MAX_DATEI = 8 * 1024 * 1024;
+  const UPLOAD_MAX_GESAMT = 16 * 1024 * 1024;
+  const UPLOAD_MAX_ANZAHL = 40;
+  const UPLOAD_FEHLER = {
+    invalid_kategorie: 'Bitte eine Sichtbarkeit auswählen.',
+    invalid_manifest: 'Die Dateiauswahl ist ungültig. Erlaubt sind PDF, JPEG und PNG bis 8 MB je Datei.',
+    batch_too_large: 'Die Auswahl ist zu gross (höchstens 16 MB insgesamt, 40 Dateien).',
+    upload_incomplete: 'Nicht alle Dateien sind übertragen. Bitte erneut hochladen.',
+    wrong_site: 'Diese Baustelle kann für den Upload nicht gewählt werden.',
+    project_unavailable: 'Für diese Baustelle ist kein Dokumentenordner eingerichtet.',
+    content_conflict: 'Eine Datei hat sich geändert. Bitte die Auswahl neu treffen.',
+    processing_busy: 'Der Upload wird bereits verarbeitet. Bitte kurz warten.',
+    forbidden: 'Keine Berechtigung für den Dokumentupload.',
+    verification_failed: 'Die Datei konnte nicht sicher gespeichert werden. Bitte erneut hochladen.',
+    registration_failed: 'Das Dokument konnte nicht eingetragen werden. Der Stapel bleibt erhalten, bitte erneut bestätigen.',
+  };
+  let kdOffenerStapel = null;
+
+  function kdUploadMeldung(code) {
+    return UPLOAD_FEHLER[code] || 'Upload fehlgeschlagen. Bitte erneut versuchen.';
+  }
+
+  function kdAnfrageId() {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    return 'req-' + Array.from(bytes, x => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  function kdUploadFormular(b, nachErfolg) {
+    const wrap = el('form', null, 'kd-upload');
+    wrap.appendChild(el('h4', 'Dokumente hochladen'));
+    const eingabe = document.createElement('input');
+    eingabe.type = 'file';
+    eingabe.multiple = true;
+    eingabe.accept = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg';
+    eingabe.name = 'dateien';
+    eingabe.setAttribute('aria-label', 'Dateien auswählen');
+    wrap.appendChild(eingabe);
+    const sicht = document.createElement('select');
+    sicht.name = 'kategorie';
+    sicht.setAttribute('aria-label', 'Sichtbarkeit');
+    for (const [wert, text] of [['baustelle', 'Baustelle (Büro und zugeordnete Monteure)'], ['intern', 'Nur Büro'], ['persoenlich', 'Persönlich (nur Büro)']]) {
+      const o = document.createElement('option');
+      o.value = wert;
+      o.textContent = text;
+      sicht.appendChild(o);
+    }
+    wrap.appendChild(sicht);
+    const status = el('p', null, 'notice kd-upload-status');
+    status.setAttribute('role', 'status');
+    wrap.appendChild(status);
+    const knopf = el('button', 'Hochladen', 'wp-btn kd-upload-start');
+    knopf.type = 'submit';
+    wrap.appendChild(knopf);
+
+    wrap.onsubmit = async ev => {
+      ev.preventDefault();
+      const dateien = Array.from(eingabe.files || []);
+      if (!dateien.length) { status.className = 'wp-fehler'; status.textContent = 'Bitte mindestens eine Datei auswählen.'; return; }
+      if (dateien.length > UPLOAD_MAX_ANZAHL) { status.className = 'wp-fehler'; status.textContent = kdUploadMeldung('batch_too_large'); return; }
+      const zuGross = dateien.find(f => f.size > UPLOAD_MAX_DATEI);
+      if (zuGross) { status.className = 'wp-fehler'; status.textContent = '„' + zuGross.name + '“ ist grösser als 8 MB.'; return; }
+      if (dateien.some(f => !UPLOAD_TYPEN.includes(f.type))) { status.className = 'wp-fehler'; status.textContent = kdUploadMeldung('invalid_manifest'); return; }
+      if (dateien.reduce((s, f) => s + f.size, 0) > UPLOAD_MAX_GESAMT) { status.className = 'wp-fehler'; status.textContent = kdUploadMeldung('batch_too_large'); return; }
+
+      const signatur = JSON.stringify({ b: b.id, k: sicht.value, d: dateien.map(f => [f.name, f.size, f.type]) });
+      knopf.disabled = true;
+      status.className = 'notice kd-upload-status';
+      let stapel = kdOffenerStapel && kdOffenerStapel.signatur === signatur ? kdOffenerStapel : null;
+      let schritt = 'anlegen';
+      try {
+        if (!stapel) {
+          const requestId = kdAnfrageId();
+          const r = await bzCall('POST', '/app/admin/batches/create', { requestId, kategorie: sicht.value, files: dateien.map(f => ({ name: f.name, size: f.size, mime: f.type })) });
+          stapel = { signatur, id: r.batch.id, uebertragen: new Set(), anzahl: dateien.length };
+          kdOffenerStapel = stapel;
+        }
+        for (let i = 0; i < dateien.length; i++) {
+          if (stapel.uebertragen.has(i)) continue;
+          schritt = 'datei';
+          status.textContent = 'Datei ' + (i + 1) + ' von ' + dateien.length + ' wird übertragen …';
+          const fd = new FormData();
+          fd.append('id', stapel.id);
+          fd.append('index', String(i));
+          fd.append('file', dateien[i], dateien[i].name);
+          await bzCall('POST', '/app/admin/batches/file', fd);
+          stapel.uebertragen.add(i);
+        }
+        schritt = 'bestaetigen';
+        status.textContent = 'Dokument wird der Baustelle zugeordnet und gespeichert …';
+        const fertig = await bzCall('POST', '/app/admin/batches/confirm', { id: stapel.id, siteId: String(b.id) });
+        if (fertig.batch && fertig.batch.status !== 'FERTIG') throw { code: fertig.batch.error || 'processing_failed' };
+        kdOffenerStapel = null;
+        eingabe.value = '';
+        status.className = 'notice kd-upload-ok';
+        status.textContent = dateien.length + (dateien.length === 1 ? ' Datei' : ' Dateien') + ' hochgeladen und der Baustelle zugeordnet.';
+        nachErfolg();
+      } catch (e) {
+        if (e && e.code === 'session_changed') return;
+        const code = e && e.code;
+        status.className = 'wp-fehler';
+        const fortsetzbar = schritt !== 'anlegen' && stapel;
+        status.textContent = kdUploadMeldung(code) + (fortsetzbar ? ' Erneut hochladen mit derselben Auswahl setzt den Vorgang fort.' : '');
+        if (!stapel || schritt === 'anlegen') kdOffenerStapel = null;
+      } finally {
+        knopf.disabled = false;
+      }
+    };
+    return wrap;
   }
 
   // Dokumente der Baustelle (GET /app/admin/baustellen/:id/dokumente). Nur sichtbare Kategorien, Download über die API.
