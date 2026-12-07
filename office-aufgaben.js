@@ -5,6 +5,8 @@
   const STATUS = [['open', 'Offen'], ['processing', 'In Bearbeitung'], ['completed', 'Erledigt'], ['closed', 'Geschlossen']];
   const STATUS_TEXT = Object.fromEntries(STATUS);
   const PRIO = { 1: 'P1', 2: 'P2' };
+  // bzSession ist eine let-Variable der Seite (kein window-Eigenschaft).
+  const sitzung = () => (typeof bzSession !== 'undefined' && bzSession) || null;
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = String(text); if (cls) n.className = cls; return n; };
   const btn = (text, fn, cls = 'wp-btn') => { const b = el('button', text, cls); b.type = 'button'; b.onclick = fn; return b; };
   const feld = (label, eingabe) => { const l = el('label', null, 'au-feld'); l.append(el('span', label), eingabe); return l; };
@@ -18,7 +20,7 @@
     if (ansicht) zustand.ansicht = ansicht;
     const hoch = zustand.ansicht === 'kanban' ? wurzeln.kanban : wurzeln.todo;
     if (!hoch) return;
-    if (!global.bzSession) { hoch.textContent = ''; hoch.append(el('p', 'Bitte zuerst im Bereich Wochenplanung im Büro anmelden.', 'notice')); return; }
+    if (!sitzung()) { hoch.textContent = ''; hoch.append(el('p', 'Bitte zuerst im Bereich Wochenplanung im Büro anmelden.', 'notice')); return; }
     try {
       const d = new Date(), von = heute(), bis = new Date(Date.now() + 86400000 * 1).toISOString().slice(0, 10);
       const [aufg, plan] = await Promise.all([
@@ -164,7 +166,7 @@
     const hoch = zustand.ansicht === 'kanban' ? wurzeln.kanban : wurzeln.todo;
     if (!hoch) return;
     hoch.textContent = '';
-    if (!global.bzSession) { hoch.append(el('p', 'Bitte zuerst im Bereich Wochenplanung im Büro anmelden.', 'notice')); return; }
+    if (!sitzung()) { hoch.append(el('p', 'Bitte zuerst im Bereich Wochenplanung im Büro anmelden.', 'notice')); return; }
     const kopf = el('div', null, 'au-kopf');
     kopf.append(el('strong', zustand.ansicht === 'kanban' ? 'Kanban' : 'To-do-Übersicht'), el('span', zustand.aufgaben.length + ' Aufgaben', 'au-meta'));
     kopf.append(btn(offenesFormular && offenesFormular.id === 'neu' ? 'Schliessen' : '+ Neue Aufgabe', () => { offenesFormular = offenesFormular && offenesFormular.id === 'neu' ? null : { id: 'neu', form: neuFormular() }; zeichnen(); }));
