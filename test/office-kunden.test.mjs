@@ -118,6 +118,8 @@ test('Konflikt: eigene Änderung bleibt, unveränderte Felder übernehmen den ak
   assert.deepEqual(hinweise.map(h => h.feld), ['kundeTelefon', 'notiz']);
   assert.equal(hinweise[0].aktuell, '079 111 22 33');
   assert.equal(hinweise[0].eigene, '0170 999');
+  assert.equal(hinweise[0].eigeneAenderung, true);
+  assert.equal(hinweise[1].eigeneAenderung, false);
 });
 
 test('Konflikt ohne Abweichungen: keine Hinweise', () => {

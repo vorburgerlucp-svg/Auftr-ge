@@ -98,7 +98,7 @@
       const a = String(alt[f] ?? '');
       const c = String(aktuell[f] ?? '');
       const e = String(eingaben[f] ?? '');
-      if (a !== c) hinweise.push({ feld: f, aktuell: c, eigene: e });
+      if (a !== c) hinweise.push({ feld: f, aktuell: c, eigene: e, eigeneAenderung: e !== a });
       werte[f] = e !== a ? e : c;
     }
     return { werte, hinweise };
@@ -309,7 +309,7 @@
         const { werte: zusammen, hinweise } = konfliktZusammenfuehren(original, aktuell, eigene, felderNamen);
         for (const inp of form.querySelectorAll('input')) inp.value = zusammen[inp.name] ?? '';
         Object.assign(original, aktuell);
-        const liste = hinweise.length ? hinweise.map(h => h.feld + ': aktuell „' + h.aktuell + '“, Ihre Eingabe „' + h.eigene + '“').join(' · ') : 'keine Abweichungen';
+        const liste = hinweise.length ? hinweise.map(h => h.feld + ': aktuell „' + h.aktuell + '“' + (h.eigeneAenderung ? ', Ihre Eingabe „' + h.eigene + '“' : ' (von anderer Person geändert)')).join(' · ') : 'keine Abweichungen';
         meldung.textContent = 'Der Datensatz wurde inzwischen geändert (aktueller Stand, Version ' + (aktuell.version ?? 0) + ' übernommen). Ihre Eingaben bleiben stehen. Bitte prüfen und erneut speichern. ' + liste;
       } catch (e2) {
         meldung.textContent = kundenFehlerText(e2 && e2.code);
