@@ -153,7 +153,7 @@ main{max-width:1500px}
 <div id="page-todo" class="page"><h2>To-do</h2><div id="todo-inhalt"></div></div>
 <div id="page-excel" class="page"><h2>Excel-Abgleich (Wochenplan)</h2><div id="excel-inhalt"></div></div>
 <div id="page-lager" class="page"><h2>Lager und Werkzeuge</h2><p class="notice">Noch nicht in dieser Testoberfläche.</p></div>
-<div id="page-wissen" class="page"><h2>Betriebswissen</h2><p class="notice">Noch nicht umgesetzt (Paket P8).</p></div>
+<div id="page-wissen" class="page"><h2>Betriebswissen</h2><div id="wissen-inhalt"></div></div>
 <div id="page-anfragen" class="page">
 <section class="card"><h2>Arbeitsrapporte</h2><div id="bz-rapporte-section"></div></section>
   <h2>Neue Meldungen, Reparaturen und Material</h2>
@@ -230,6 +230,7 @@ function showPage(id){
   if(id==='kunden'&&bzSession&&typeof kundenLaden==='function')kundenLaden();
   if((id==='kanban'||id==='todo')&&bzSession&&window.OfficeAufgaben)OfficeAufgaben.laden(id==='kanban'?'kanban':'todo');
   if(id==='excel'&&window.OfficeExcel)OfficeExcel.laden();
+  if(id==='wissen'&&window.OfficeWissen)OfficeWissen.laden();
 }
 </script>
 <script src="office-rapports.js"></script>
@@ -242,6 +243,7 @@ function showPage(id){
 <script src="vendor/xlsx/xlsx-0.20.3.full.min.js"></script>
 <script src="office-excel-core.js"></script>
 <script src="office-excel.js"></script>
+<script src="office-wissen.js"></script>
 <script src="office-planning.js"></script>
 <script src="monteur-documents.js"></script>
 </body>
