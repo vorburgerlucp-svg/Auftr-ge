@@ -3435,7 +3435,8 @@ async function officeBestandTransaktion(doVerify) {
     catch (e) {
       if (!(e && e.code === 'version_conflict') || versuch === 2) {
         // Keine stillen Verluste: der Server hat den Stand abgelehnt, das Büro wird sofort informiert.
-        try { toast('Nicht gespeichert', 'Der Server hat die Änderung abgelehnt (' + ((e && e.code) || 'Fehler') + '). Bitte prüfen und neu laden.', '⚠️'); } catch (_) {}
+        const BEST_FEHLER_TEXT = { monteur_mehrfach_belegt: 'Dieser Monteur ist bereits einem anderen Fahrzeug zugeteilt. Nichts wurde gespeichert.', bestand_nur_ueber_buchung: 'Lagerbestände werden nur über die Buchung geändert. Nichts wurde gespeichert.', mitarbeiter_loeschen_nicht_erlaubt: 'Mitarbeiter werden nicht gelöscht, sondern deaktiviert. Nichts wurde gespeichert.' };
+        try { toast('Nicht gespeichert', BEST_FEHLER_TEXT[e && e.code] || ('Der Server hat die Änderung abgelehnt (' + ((e && e.code) || 'Fehler') + '). Bitte prüfen und neu laden.'), '⚠️'); } catch (_) {}
         return { ok: false, error: e, grund: (e && e.code) || 'nicht_gesendet', konflikte, teilweise: false };
       }
       let remoteStand = e.aktuell || null;
