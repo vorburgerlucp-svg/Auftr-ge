@@ -70,3 +70,31 @@ test('Dublettenanzeige zeigt nur Vorschläge mit Aktion „pruefen“', () => {
 test('Ohne Daten keine Zeilen', () => {
   assert.deepEqual(ansichtZeilen(null, []), []);
 });
+
+const { kundenAenderung, kundenPflichtFehlt, kundenFehlerText } = require('../office-kunden.js');
+
+test('Neuanlage sendet nur ausgefüllte Felder', () => {
+  const body = kundenAenderung({ kunde: 'Synthetik AG', name: 'Test-Baustelle', von: '2026-12-07', bis: '2026-12-08', adresse: '', notiz: '   ' }, {}, true);
+  assert.deepEqual(body, { kunde: 'Synthetik AG', name: 'Test-Baustelle', von: '2026-12-07', bis: '2026-12-08' });
+});
+
+test('Änderung sendet nur geänderte Felder, leer löscht bewusst', () => {
+  const original = { kunde: 'Synthetik AG', name: 'Alt', adresse: 'Weg 1', notiz: 'x' };
+  const body = kundenAenderung({ kunde: 'Synthetik AG', name: 'Neu', adresse: '', notiz: 'x' }, original, false);
+  assert.deepEqual(body, { name: 'Neu', adresse: '' });
+});
+
+test('Unveränderte Änderung ergibt leeren Body', () => {
+  assert.deepEqual(kundenAenderung({ name: 'A' }, { name: 'A' }, false), {});
+});
+
+test('Pflichtfelder bei Neuanlage werden erkannt', () => {
+  assert.deepEqual(kundenPflichtFehlt({ kunde: 'X', name: '', von: '2026-01-01', bis: '' }, true), ['name', 'bis']);
+  assert.deepEqual(kundenPflichtFehlt({}, false), []);
+});
+
+test('Backend-Fehlercodes werden deutsch und verständlich übersetzt', () => {
+  assert.match(kundenFehlerText('baustelle_doppelt'), /existiert bereits/);
+  assert.match(kundenFehlerText('zeitraum_ungueltig'), /Bis-Datum/);
+  assert.equal(kundenFehlerText('unbekannt_xyz'), 'Speichern fehlgeschlagen. Bitte erneut versuchen.');
+});

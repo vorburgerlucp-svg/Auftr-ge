@@ -47,7 +47,48 @@
     return ((daten && daten.dubletten) || []).filter(d => d.aktion === 'pruefen');
   }
 
-  const api = { ansichtZeilen, zeitraumText, dublettenAnzeige };
+  // Felder, die das Büro über das Formular schreiben darf. Spiegelt die Whitelist im Backend (kundenEingabe).
+  const KUNDE_FELDER = ['kunde', 'kundennummer', 'kundeAnsprechpartner', 'kundeTelefon', 'kundeEmail', 'kundeAdresse', 'kundeBemerkung'];
+  const BS_FELDER = ['name', 'auftragsnummer', 'adresse', 'von', 'bis', 'requiredMonteurs', 'notiz'];
+  const PFLICHT_NEU = ['name', 'kunde', 'von', 'bis'];
+
+  // Request-Body aus Formularwerten. Neu: nur ausgefüllte Felder. Ändern: nur geänderte Felder.
+  function kundenAenderung(werte, original, neu) {
+    const out = {};
+    for (const f of [...KUNDE_FELDER, ...BS_FELDER]) {
+      const v = String(werte[f] ?? '').trim();
+      if (neu) { if (v !== '') out[f] = v; continue; }
+      const alt = String((original && original[f]) ?? '').trim();
+      if (v !== alt) out[f] = v;
+    }
+    return out;
+  }
+
+  // Fehlende Pflichtfelder bei Neuanlage.
+  function kundenPflichtFehlt(body, neu) {
+    if (!neu) return [];
+    return PFLICHT_NEU.filter(f => !body[f]);
+  }
+
+  // Backend-Fehlercodes in deutsche Meldungen.
+  function kundenFehlerText(code) {
+    const map = {
+      baustelle_doppelt: 'Diese Baustelle existiert bereits (gleicher Kunde, Name und Zeitraum). Bitte bestehende Baustelle verwenden.',
+      baustelle_nicht_gefunden: 'Die Baustelle wurde nicht gefunden. Bitte Ansicht neu laden.',
+      zeitraum_fehlt: 'Zeitraum fehlt: Von- und Bis-Datum angeben.',
+      zeitraum_ungueltig: 'Das Bis-Datum liegt vor dem Von-Datum.',
+      von_ungueltig: 'Das Von-Datum ist ungültig.',
+      bis_ungueltig: 'Das Bis-Datum ist ungültig.',
+      name_fehlt: 'Baustellenname fehlt.',
+      kunde_fehlt: 'Kundenname fehlt.',
+      monteure_ungueltig: 'Monteurbedarf muss eine ganze Zahl von 0 bis 50 sein.',
+      speichern_nicht_bestaetigt: 'Speichern konnte nicht bestätigt werden. Bitte Ansicht neu laden und prüfen.',
+      forbidden: 'Keine Berechtigung für diese Aktion.',
+    };
+    return map[code] || 'Speichern fehlgeschlagen. Bitte erneut versuchen.';
+  }
+
+  const api = { ansichtZeilen, zeitraumText, dublettenAnzeige, kundenAenderung, kundenPflichtFehlt, kundenFehlerText };
   global.officeKunden = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 
@@ -93,6 +134,12 @@
     const box = document.getElementById('kunden-inhalt');
     if (!box) return;
     box.textContent = '';
+    const kopf = el('div', null, 'kd-kopf');
+    const neuBtn = el('button', 'Neuer Auftrag', 'wp-btn kd-neu');
+    neuBtn.type = 'button';
+    neuBtn.onclick = () => kdFormular(null);
+    kopf.appendChild(neuBtn);
+    box.appendChild(kopf);
     if (kdFehler) { box.appendChild(el('p', kdFehler, 'wp-fehler')); return; }
     if (!kdDaten) { box.appendChild(el('p', 'Lade Kunden …', 'notice')); return; }
     const zeilen = ansichtZeilen(kdDaten, kdZu);
@@ -174,9 +221,86 @@
       dl.appendChild(el('dd', wert || '–'));
     }
     aside.appendChild(dl);
-    aside.appendChild(el('p', 'Dokumente, Fotos, Rapporte, Nachrichten und Aufgaben werden in den Baustellendetails angezeigt, sobald diese Ansicht angebunden ist (offener Punkt in der P4-Dokumentation).', 'notice'));
+    const bearbeiten = el('button', 'Bearbeiten', 'wp-btn kd-bearbeiten');
+    bearbeiten.type = 'button';
+    bearbeiten.onclick = () => kdFormular(b);
+    aside.appendChild(bearbeiten);
+    aside.appendChild(el('p', 'Dokumente, Fotos, Rapporte, Nachrichten und Aufgaben sind noch nicht angebunden (offen in P4).', 'notice'));
   }
 
+  // Formular für Neuanlage (b = null) und Bearbeitung einer Baustelle samt Kundenstamm.
+  function kdFormular(b) {
+    const aside = document.getElementById('kunden-details');
+    if (!aside) return;
+    const neu = !b;
+    const kunde = !neu && kdDaten ? (kdDaten.kunden || []).find(k => (k.baustellen || []).some(x => x.id === b.id)) : null;
+    const original = neu ? {} : Object.assign({}, kunde || {}, b);
+    aside.textContent = '';
+    aside.appendChild(el('h3', neu ? 'Neuer Auftrag' : 'Baustelle bearbeiten'));
+    const form = el('form', null, 'kd-formular');
+    const meldung = el('p', null, 'wp-fehler');
+    meldung.setAttribute('role', 'alert');
+    const felder = [
+      ['Kundenname', 'kunde', 'text', true, 'Kunde'],
+      ['Kundennummer', 'kundennummer', 'text', false, 'Kunde'],
+      ['Ansprechpartner', 'kundeAnsprechpartner', 'text', false, 'Kunde'],
+      ['Telefon', 'kundeTelefon', 'tel', false, 'Kunde'],
+      ['E-Mail', 'kundeEmail', 'email', false, 'Kunde'],
+      ['Kundenadresse', 'kundeAdresse', 'text', false, 'Kunde'],
+      ['Interne Bemerkung', 'kundeBemerkung', 'text', false, 'Kunde'],
+      ['Baustellenname', 'name', 'text', true, 'Auftrag'],
+      ['Auftragsnummer', 'auftragsnummer', 'text', false, 'Auftrag'],
+      ['Baustellenadresse', 'adresse', 'text', false, 'Auftrag'],
+      ['Von', 'von', 'date', true, 'Auftrag'],
+      ['Bis', 'bis', 'date', true, 'Auftrag'],
+      ['Monteure benötigt', 'requiredMonteurs', 'number', false, 'Auftrag'],
+      ['Notiz', 'notiz', 'text', false, 'Auftrag'],
+    ];
+    let abschnitt = null;
+    for (const [label, feld, typ, pflicht, gruppe] of felder) {
+      if (gruppe !== abschnitt) { abschnitt = gruppe; form.appendChild(el('h4', gruppe === 'Kunde' ? 'Kunde' : 'Auftrag')); }
+      const zeile = el('label', null, 'kd-feld');
+      zeile.appendChild(el('span', label + (pflicht ? ' *' : '')));
+      const inp = document.createElement('input');
+      inp.type = typ;
+      inp.name = feld;
+      if (typ === 'number') { inp.min = '0'; inp.max = '50'; inp.step = '1'; }
+      if (original[feld] !== undefined && original[feld] !== null) inp.value = String(original[feld]);
+      if (pflicht) inp.required = true;
+      zeile.appendChild(inp);
+      form.appendChild(zeile);
+    }
+    const knopf = el('button', neu ? 'Auftrag anlegen' : 'Speichern', 'wp-btn kd-speichern');
+    knopf.type = 'submit';
+    form.appendChild(knopf);
+    const abbrechen = el('button', 'Abbrechen', 'wp-btn');
+    abbrechen.type = 'button';
+    abbrechen.onclick = () => { aside.textContent = ''; if (b) kdDetail(b, kdPlan.get(b.id)); };
+    form.appendChild(abbrechen);
+    form.appendChild(meldung);
+    form.onsubmit = async ev => {
+      ev.preventDefault();
+      const werte = {};
+      for (const inp of form.querySelectorAll('input')) werte[inp.name] = inp.value;
+      const body = kundenAenderung(werte, original, neu);
+      const fehlt = kundenPflichtFehlt(werte, neu).filter(f => !String(werte[f] || '').trim());
+      if (fehlt.length) { meldung.textContent = 'Bitte Pflichtfelder ausfüllen: ' + fehlt.join(', '); return; }
+      if (!neu && !Object.keys(body).length) { meldung.textContent = 'Keine Änderung zum Speichern.'; return; }
+      knopf.disabled = true;
+      try {
+        if (neu) await bzCall('POST', '/app/admin/kunden/baustelle', body);
+        else await bzCall('PATCH', '/app/admin/kunden/baustelle/' + encodeURIComponent(b.id), body);
+        aside.textContent = '';
+        await kdLaden();
+      } catch (e) {
+        knopf.disabled = false;
+        meldung.textContent = kundenFehlerText(e && e.code);
+      }
+    };
+    aside.appendChild(form);
+  }
+
+  global.kundenFormular = kdFormular;
   global.kundenLaden = kdLaden;
   global.kundenRendern = kdRender;
 })(typeof window !== 'undefined' ? window : globalThis);
