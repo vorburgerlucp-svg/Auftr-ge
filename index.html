@@ -3598,7 +3598,8 @@ function renderAll() { renderArtikelTable(); renderStats(); renderFahrzeugDropdo
 // Die Daten liegen auf dem Server (R2). Die Büro-Sitzung wird nur im Speicher dieser Seite gehalten.
 // Die Pilot-Büroansicht darf niemals unbemerkt den produktiven Worker kontaktieren.
 const BZ_WORKER = String(window.MONTEUR_TEST_WORKER_URL || '').trim();
-const BZ_PILOT_WORKER_OK = window.lagertoolPilotWorkerAllowed ? window.lagertoolPilotWorkerAllowed(BZ_WORKER) : /^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(BZ_WORKER) && BZ_WORKER !== 'https://auftragstool-ai.vorburgerluc-p.workers.dev';
+// Fail-closed: ohne Freigabeliste (pilot-config.js) ist kein Worker freigegeben. Keine Pauschalfreigabe aller workers.dev-Adressen.
+const BZ_PILOT_WORKER_OK = typeof window.lagertoolPilotWorkerAllowed === 'function' ? window.lagertoolPilotWorkerAllowed(BZ_WORKER) === true : false;
 let bzGeneration = 0;
 const BZ_STATUS = { eingereicht: '📨 Eingereicht', in_bearbeitung: '🛠️ In Bearbeitung', quittiert: '✅ Ausführung quittiert', abgeschlossen: '🏁 Abgeschlossen' };
 const BZ_AKTION = { zuweisen: 'Zugewiesen', bearbeitung: 'Bearbeitung', quittiert: 'Quittiert', abgeschlossen: 'Abgeschlossen', zurueckgegeben: 'Zur Bearbeitung zurück', wieder_geoeffnet: 'Wieder geöffnet' };
