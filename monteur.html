@@ -804,16 +804,15 @@ function finishLogin() {
 // BETRIEBSWISSEN (P8) – nur lesend. Der Worker liefert nur veröffentlichte, nicht archivierte Fassungen
 // des eigenen Mandanten. Fehlende Übersetzungen werden gekennzeichnet, die deutsche Fassung bleibt sichtbar.
 // ════════════════════════════════════════════════════════
-const WISSEN_SPRACH_KEY = 'lagertool_monteur_sprache';
+// Sprachwahl nur für die laufende Sitzung im Speicher (keine Browser-Speicherung in der Monteuransicht).
 const WISSEN_SPRACHEN_OK = ['de', 'fr', 'pl', 'en', 'sr', 'it'];
+let wissenSpracheWahl = 'de';
 let wissenDaten = null;      // { sprache, eintraege }
 let wissenStatus = '';       // Lade- oder Fehlertext
 let wissenLaedt = false;
 
 function wissenSprache() {
-  let s = 'de';
-  try { s = localStorage.getItem(WISSEN_SPRACH_KEY) || 'de'; } catch (_) {}
-  return WISSEN_SPRACHEN_OK.includes(s) ? s : 'de';
+  return WISSEN_SPRACHEN_OK.includes(wissenSpracheWahl) ? wissenSpracheWahl : 'de';
 }
 
 async function ladeWissen() {
@@ -834,7 +833,7 @@ async function ladeWissen() {
 }
 
 function setWissenSprache(wert) {
-  try { localStorage.setItem(WISSEN_SPRACH_KEY, WISSEN_SPRACHEN_OK.includes(wert) ? wert : 'de'); } catch (_) {}
+  wissenSpracheWahl = WISSEN_SPRACHEN_OK.includes(wert) ? wert : 'de';
   wissenDaten = null;
   ladeWissen();
 }

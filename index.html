@@ -3433,7 +3433,11 @@ async function officeBestandTransaktion(doVerify) {
   for (let versuch = 0; versuch < 3; versuch++) {
     try { res = await bzCall('POST', '/app/office/bestand', { neu: lokal, base }); break; }
     catch (e) {
-      if (!(e && e.code === 'version_conflict') || versuch === 2) return { ok: false, error: e, grund: (e && e.code) || 'nicht_gesendet', konflikte, teilweise: false };
+      if (!(e && e.code === 'version_conflict') || versuch === 2) {
+        // Keine stillen Verluste: der Server hat den Stand abgelehnt, das Büro wird sofort informiert.
+        try { toast('Nicht gespeichert', 'Der Server hat die Änderung abgelehnt (' + ((e && e.code) || 'Fehler') + '). Bitte prüfen und neu laden.', '⚠️'); } catch (_) {}
+        return { ok: false, error: e, grund: (e && e.code) || 'nicht_gesendet', konflikte, teilweise: false };
+      }
       let remoteStand = e.aktuell || null;
       if (!remoteStand) {
         try { const g = await bzCall('GET', '/app/office/bestand'); remoteStand = g && g.stand; }
@@ -4653,11 +4657,28 @@ function deleteArtikel(id) {
   save(); renderAll();
 }
 
-function updateBestand(id, delta) {
+// Bestandsänderung nur über die serverseitige Lagerbuchung (idempotent, Mengenprüfung, Mehrbenutzer-sicher).
+// Der direkte Bestandsschreibweg ist gesperrt (bestand_nur_ueber_buchung). Früher wurde der lokale Bestand
+// geändert und still verworfen; jetzt wird der Serverwert übernommen oder ein Fehler angezeigt.
+async function updateBestand(id, delta) {
   const a = state.artikel.find(x => x.id === id);
   if (!a) return;
-  a.bestand = Math.max(0, a.bestand + delta);
-  save(); renderArtikelTable(); renderStats();
+  if (!bzSession || !bzSession.token) { toast('Nicht gebucht', 'Bitte im Büro anmelden.', '⚠️'); return; }
+  const zufall = new Uint8Array(12); crypto.getRandomValues(zufall);
+  const requestId = 'req-' + Array.from(zufall, b => b.toString(16).padStart(2, '0')).join('');
+  try {
+    const res = await bzCall('POST', '/app/office/lager/buchung', { requestId, artikelId: id, delta });
+    const neu = Number(res && res.bestand);
+    if (!Number.isFinite(neu)) throw new Error('kein_bestand');
+    a.bestand = neu;
+    // Basis angleichen: die Buchung ist bereits auf dem Server, sie darf im nächsten Speichern nicht erneut auffallen.
+    const basis = syncBase && (syncBase.artikel || []).find(x => x.id === id);
+    if (basis) basis.bestand = neu;
+  } catch (e) {
+    const grund = e && (e.code || e.error);
+    toast('Nicht gebucht', grund === 'bestand_negativ' ? 'Bestand reicht nicht aus.' : 'Buchung abgelehnt (' + (grund || 'Fehler') + '). Bitte Seite neu laden.', '⚠️');
+  }
+  renderArtikelTable(); renderStats();
 }
 
 function showArtModal(id) {
