@@ -25,7 +25,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script>
-  // Firebase Config (Projekt: wochenplanung-6b50a)
+  // Firebase: ausschliesslich lokale Testumgebung (Emulator). Keine Produktionskonfiguration in der Oberfläche (B-SEC-5).
   let firebaseReady = false;
   let suppressListener = false;
   let hasReceivedFirebaseSync = false;
@@ -977,7 +977,7 @@
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
       <div><label>Database URL</label><input type="text" id="cfg-fb-url" placeholder="https://....firebaseio.com"></div>
       <div><label>API Key</label><input type="text" id="cfg-fb-apikey" placeholder="AIza..."></div>
-      <div><label>Project ID</label><input type="text" id="cfg-fb-projectid" placeholder="wochenplanung-..."></div>
+      <div><label>Project ID</label><input type="text" id="cfg-fb-projectid" placeholder="demo-lagertool"></div>
       <div><label>App ID (optional)</label><input type="text" id="cfg-fb-appid" placeholder="1:0:web:0"></div>
     </div>
     <div style="display:flex;gap:10px">
@@ -2788,7 +2788,7 @@ let loginAdminListe = [];
 async function loginAdminsLaden() {
   try {
     if (!window.lagertoolPilotWorkerAllowed(LT_WORKER_URL)) return;
-    const res = await fetch(LT_WORKER_URL + '/app/office/admins', { cache: 'no-store', credentials: 'omit' });
+    const res = await fetch(LT_WORKER_URL + '/app/office/admins', { cache: 'no-store', credentials: 'omit', redirect: 'error' });
     const data = res.ok ? await res.json() : null;
     loginAdminListe = Array.isArray(data?.admins) ? data.admins.map(a => String(a?.name || '')).filter(Boolean) : [];
   } catch (e) { loginAdminListe = []; }
@@ -2872,7 +2872,8 @@ errEl.textContent = 'Bitte Name und PIN (4 bis 12 Ziffern) eingeben';
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, pin }),
       cache: 'no-store',
-      credentials: 'omit'
+      credentials: 'omit',
+      redirect: 'error'
     });
     let data = null;
     try { data = await res.json(); } catch (x) { data = null; }
@@ -3425,67 +3426,10 @@ async function officeBestandTransaktion(doVerify) {
 }
 
 async function syncMergeSpeichern(doVerify) {
-  if (!dbRef && bzSession && bzSession.token) return officeBestandTransaktion(doVerify);
-  const vorab = await planungSpeichernVorab();
-  // Netzfehler bei der Planung: nichts wird zentral bestätigt; der Entwurf bleibt lokal in der Warteschlange.
-  if (vorab.netz) return { ok: false, verified: false, grund: 'planung_nicht_gesendet', konflikte: [], teilweise: false, error: new Error('Planänderung nicht übertragen – in der Warteschlange gesichert') };
-  const lokal = stripLargeData(state); const lokalTs = lokal._ts; delete lokal._ts;
-  // Planänderungen laufen über den Planungsweg, nicht über die Bestandstransaktion.
-  lokal.plan = syncKopie((syncBase && syncBase.plan) || {});
-  let letzte = null;
-  const updater = current => {
-    if (current === null || current === undefined) {                  // Server leer (oder Cache leer → Firebase wiederholt bei Abweichung)
-      const w = syncKopie(lokal); w._ts = Date.now();
-      letzte = { leer: true, merged: syncKopie(lokal), konflikte: [], remoteGeaendert: false, ts: w._ts };
-      return JSON.stringify(w);
-    }
-    let remote;
-    try { remote = typeof current === 'string' ? JSON.parse(current) : syncKopie(current); } catch (e) { letzte = { fehler: 'Serverstand nicht lesbar' }; return undefined; }
-    if (!syncBase) { letzte = { fehler: 'Kein Sync-Basisstand – bitte Seite neu laden (nichts geschrieben)' }; return undefined; }
-    const base = syncKopie(syncBase), remoteTs = Number(remote._ts) || 0; delete remote._ts; delete base._ts;
-    const r = syncMergeStand(base, lokal, remote);
-    const remoteGeaendert = syncKanon(remote, new WeakMap()) !== syncKanon(base, new WeakMap());
-    letzte = { merged: r.merged, konflikte: r.konflikte, geaendert: r.geaendert, remoteGeaendert, ts: 0 };
-    if (!r.geaendert) return undefined;                               // Server enthält bereits alles
-    // Kopie: r.merged kann auf den lokalen Schnappschuss zeigen (nur lokal geändert) – der darf nicht verändert werden (Wiederholung der Transaktion)
-    const audited=syncKopie(r.merged);
-    vacationPlanAudit(audited,remote.plan,typeof currentLoginUser!=='undefined'?currentLoginUser?.id:null,new Date().toISOString());
-    letzte.merged=audited;
-    const w = Object.assign({}, audited, { _ts: Math.max(Date.now(), remoteTs + 1) }); letzte.ts = w._ts;
-    return JSON.stringify(w);
-  };
-  let tr;
-  try { tr = await dbRef.transaction(updater, undefined, false); }
-  catch (e) { return { ok: false, error: e, grund: 'Transaktion nicht bestätigt: ' + (e && e.message || e) }; }
-  if (!tr.committed && letzte && letzte.fehler) return { ok: false, error: new Error(letzte.fehler), grund: letzte.fehler };
-  const geschrieben = tr.committed ? tr.snapshot.val() : null;
-  // Lokale Änderungen, die WÄHREND der Transaktion entstanden sind, dürfen nicht durch die Übernahme verloren gehen.
-  const jetzt = stripLargeData(state); delete jetzt._ts;
-  const lokalUnveraendert = syncKanon(jetzt, new WeakMap()) === syncKanon(lokal, new WeakMap());
-  const mergedMitTs = tr.committed ? (typeof geschrieben === 'string' ? JSON.parse(geschrieben) : syncKopie(geschrieben)) : Object.assign(syncKopie(letzte.merged), { _ts: state._ts });
-  if (lokalUnveraendert) {
-    const mergedOhneTs = syncKopie(mergedMitTs); delete mergedOhneTs._ts;
-    if (syncKanon(mergedOhneTs, new WeakMap()) !== syncKanon(lokal, new WeakMap())) {   // Server-Änderungen (oder Konflikt-Entscheide) einarbeiten
-      syncStandUebernehmen(syncKopie(mergedMitTs));
-      try { renderAll(); } catch (e) { console.warn('renderAll nach Merge', e); }
-    }
-    syncBase = syncKopie(mergedMitTs);
-    if (mergedMitTs._ts) state._ts = mergedMitTs._ts;
-  }   // sonst: Basis bleibt unverändert – der nächste Merge trennt eigene neue Änderungen sauber von Server-Änderungen
-  const konflikte = (letzte && letzte.konflikte) || [];
-  if (konflikte.length) {
-    console.warn('[Sync] Konflikte (Server-Wert blieb):', konflikte);
-    try { toast('Parallele Änderung', konflikte.length + ' Änderung(en) NICHT übernommen, weil jemand anderes dieselbe Stelle geändert hat (Server-Stand bleibt): ' + konflikte.slice(0, 3).map(k => k.pfad.replace(/^\//, '')).join('; ') + (konflikte.length > 3 ? ' …' : ''), '⚠️'); } catch (_) {}
-  }
-  if (!tr.committed) return { ok: true, verified: true, unveraendert: true, konflikte, teilweise: konflikte.length > 0 };
-  let verified = false, nachgeaendert = false;
-  if (doVerify) {
-    try {
-      const snap = await dbRef.once('value'), persisted = snap.val();
-      verified = persisted === geschrieben; nachgeaendert = !verified;
-    } catch (readErr) { return { ok: true, verified: false, verifyError: readErr, konflikte, teilweise: konflikte.length > 0 }; }
-  }
-  return { ok: true, verified, nachgeaendert, gemerged: !!(letzte && letzte.remoteGeaendert), konflikte, teilweise: konflikte.length > 0 };
+  // B-SEC-2: Einziger Schreibweg des Bestands ist der Worker mit Büro-Sitzung (Rolle, Mandant, Versionsprüfung serverseitig).
+  // Kein direkter Firebase-Schreibzugriff mehr.
+  if (!bzSession || !bzSession.token) return { ok: false, verified: false, grund: 'keine_buero_sitzung', konflikte: [], teilweise: false, error: new Error('Bitte zuerst im Büro anmelden.') };
+  return officeBestandTransaktion(doVerify);
 }
 function save(opts) {
   // Letzte Schutzschicht: ohne gültige Anmeldung weder Firebase noch lokalen Cache schreiben.
@@ -3814,6 +3758,7 @@ async function bzCall(method, path, body, {binary = false} = {}) {
   try {
     res = await fetch(BZ_WORKER + path, {
       method,
+      redirect: 'error',
       headers: Object.assign({ 'x-lagertool-protokoll': '2', 'Content-Type': 'application/json' }, bzSession ? { Authorization: 'Bearer ' + bzSession.token } : {}),
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store',
@@ -4235,28 +4180,6 @@ async function todoPersistMutation(mutator, opts={}) {
     target._ts=Math.max(Date.now(),(Number(target._ts)||0)+1);
     return target;
   };
-  if (dbRef && hasReceivedFirebaseSync && typeof dbRef.transaction === 'function') {
-    try {
-      const tx = await dbRef.transaction(raw => {
-        let remote=null;
-        try { remote = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch(_) { remote=null; }
-        if (!remote || typeof remote !== 'object') remote=JSON.parse(JSON.stringify(stripLargeData(state)));
-        apply(remote);
-        return JSON.stringify(stripLargeData(remote));
-      }, undefined, false);
-      if (!tx.committed) return {ok:false,error:new Error('Firebase-Transaktion nicht bestätigt')};
-      let persisted=tx.snapshot?.val();
-      try { if(typeof persisted==='string') persisted=JSON.parse(persisted); } catch(_){ persisted=null; }
-      if(persisted && Array.isArray(persisted.todos)) {
-        state.todos=persisted.todos; state._ts=persisted._ts||state._ts;
-        lagertoolKeinCache( JSON.stringify(stripLargeData(state)));
-      }
-      renderTodoPage();
-      todoPopupPruefen();
-      if(opts.pushTodoId) todoPushSenden(opts.pushTodoId);
-      return {ok:true,verified:true};
-    } catch(e) { console.warn('[Todo] Transaktion fehlgeschlagen',e); return {ok:false,error:e}; }
-  }
   try { apply(state); } catch(e) { return {ok:false,error:e}; }
   const r=await save({verify:true});
   renderTodoPage(); todoPopupPruefen();
@@ -9201,17 +9124,6 @@ const excelKopie = o => (o === undefined ? undefined : JSON.parse(JSON.stringify
 // Reihenfolge-unabhängiger Vergleich (Schlüsselreihenfolge ist für Eintragsdaten bedeutungslos)
 const excelKanon = o => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((a, x) => (a[x] = v[x], a), {}) : v);
 const excelGleich = (a, b) => excelKanon(a) === excelKanon(b);
-// Bestätigten Serverstand lokal übernehmen (Firebase gewinnt, wie im Listener) und als neue Merge-Basis merken.
-function excelServerStandUebernehmen(stand) {
-  if (!stand || typeof stand !== 'object') return;
-  syncBase = syncKopie(stand);
-  syncStandUebernehmen(stand);
-}
-async function excelServerLesen() {
-  const snap = (typeof dbRef.get === 'function') ? await dbRef.get() : await dbRef.once('value');
-  const raw = snap.val();
-  return typeof raw === 'string' ? JSON.parse(raw) : raw;
-}
 // mutator(st) → { geaendert:boolean, ... } ; wird mit state===st ausgeführt und darf st direkt ändern.
 // verifiziere(serverStand, res) → string[] (Abweichungen; leer = Nachlesen bestätigt).
 // Rückgabe: { status, ok, res, abweichungen?, grund? } mit status:
@@ -9220,45 +9132,19 @@ async function excelServerLesen() {
 //   'lokal-gespeichert' | 'lokal-zurueckgesetzt'
 async function excelAtomarAendern(mutator, verifiziere, opts) {
   opts = opts || {};
-  if (typeof dbRef === 'undefined' || !dbRef) {                       // lokaler Modus ohne Firebase
-    const res = mutator(state);
-    if (!res || !res.geaendert) return { status: 'nichts-zu-tun', ok: true, res };
-    const sv = await save({ verify: true });
-    if (!sv || !sv.ok) { if (typeof res.undo === 'function') res.undo(state); return { status: 'lokal-zurueckgesetzt', ok: false, res, grund: 'Speichern nicht bestätigt – nur LOKAL zurückgesetzt' }; }
-    return { status: 'lokal-gespeichert', ok: true, res };
+  // B-SEC-2: Einziger Schreibweg ist der Worker (save → /app/office/bestand, Versionsprüfung serverseitig). Kein Firebase.
+  // Planänderungen gehören dem Planungsweg (P7). Dieser Pfad nimmt sie nicht an und setzt sie zurück.
+  const planVorher = JSON.stringify(state.plan || {});
+  const res = mutator(state);
+  if (!res || !res.geaendert) return { status: 'nichts-zu-tun', ok: true, res };
+  if (JSON.stringify(state.plan || {}) !== planVorher) {
+    if (typeof res.undo === 'function') res.undo(state);
+    state.plan = JSON.parse(planVorher);
+    return { status: 'nicht-geschrieben', ok: false, res, grund: 'Planänderungen sind über diesen Weg nicht möglich. Bitte die Planungsansicht verwenden.' };
   }
-  let letzte = null;
-  const updater = current => {
-    if (current === null || current === undefined) return current;    // Firebase ruft ggf. zuerst mit leerem Cache auf → erneut mit Serverstand
-    let remote;
-    try { remote = typeof current === 'string' ? JSON.parse(current) : JSON.parse(JSON.stringify(current)); }
-    catch (e) { letzte = { geaendert: false, fehler: 'Serverstand nicht lesbar' }; return undefined; }
-    const beforePlan=JSON.parse(JSON.stringify(remote.plan||{}));
-    let res;
-    try { res = excelMitState(remote, () => mutator(remote));
-      vacationPlanAudit(remote,beforePlan,typeof currentLoginUser!=='undefined'?currentLoginUser?.id:null,new Date().toISOString()); }
-    catch (e) { letzte = { geaendert: false, fehler: 'Mutator-Fehler: ' + (e && e.message || e) }; return undefined; }
-    letzte = res || { geaendert: false };
-    if (!res || !res.geaendert) return undefined;                       // Abbruch, nichts schreiben
-    remote._ts = Math.max(Date.now(), (Number(remote._ts) || 0) + 1);
-    return JSON.stringify(remote);
-  };
-  let tr;
-  try { tr = await dbRef.transaction(updater, undefined, false); }
-  catch (e) { return { status: 'unklar', ok: false, grund: 'Transaktion nicht bestätigt: ' + (e && e.message || e) + ' – bitte neu laden und Vorschau prüfen' }; }
-  if (!tr || !tr.committed) {
-    if (letzte && letzte.fehler) return { status: 'nicht-geschrieben', ok: false, grund: letzte.fehler };
-    return { status: 'nichts-zu-tun', ok: true, res: letzte };
-  }
-  // Nachlesen (frisch vom Server, nicht aus unserem Mutator-Ergebnis)
-  let stand;
-  try { stand = await excelServerLesen(); }
-  catch (e) { return { status: 'geschrieben-nachlesen-fehlgeschlagen', ok: false, res: letzte, grund: 'Geschrieben, aber Nachlesen fehlgeschlagen: ' + (e && e.message || e) }; }
-  if (!stand) return { status: 'geschrieben-nachlesen-fehlgeschlagen', ok: false, res: letzte, grund: 'Geschrieben, aber Serverstand beim Nachlesen leer' };
-  const abw = verifiziere ? verifiziere(stand, letzte) : [];
-  try { excelServerStandUebernehmen(excelKopie(stand)); } catch (_) {}   // lokale Ansicht = bestätigter Serverstand (auch bei Abweichung: die Wahrheit anzeigen)
-  if (abw.length) return { status: 'geschrieben-nachlesen-abweichend', ok: false, res: letzte, abweichungen: abw, grund: 'Geschrieben, aber Nachlesen weicht ab: ' + abw.slice(0, 5).join(' | ') };
-  return { status: 'geschrieben-verifiziert', ok: true, res: letzte };
+  const sv = await save({ verify: true });
+  if (!sv || !sv.ok) { if (typeof res.undo === 'function') res.undo(state); return { status: 'lokal-zurueckgesetzt', ok: false, res, grund: 'Speichern nicht bestätigt – nur LOKAL zurückgesetzt' + (sv && sv.grund ? ' (' + sv.grund + ')' : '') }; }
+  return { status: 'lokal-gespeichert', ok: true, res };
 }
 // Unabhängige Nachlese-Prüfung gegen den Vorzustand (nicht gegen das Mutator-Ergebnis):
 // gespeicherte ID == Ziel-ID, Originaltext, erhaltene Zusatzdaten, nur der ersetzte Eintrag entfernt, Aliase.
@@ -12255,8 +12141,8 @@ function applyFirebaseConfig() {
 
 function initFirebase(url, key, pid, appid) {
   const lokalTest = pid === 'demo-lagertool' && ['127.0.0.1', 'localhost'].includes(location.hostname);
-  const produktiv = pid === 'wochenplanung-6b50a' && url === 'https://wochenplanung-6b50a-default-rtdb.europe-west1.firebasedatabase.app' && location.hostname === 'vorburgerlucp-svg.github.io';
-  if (!lokalTest && !produktiv) throw Error('firebase_projekt_nicht_erlaubt');
+  // B-SEC-5: Keine Produktionsfreigabe in der Oberfläche. Nur der lokale Emulator-Testlauf ist zulässig.
+  if (!lokalTest) throw Error('firebase_projekt_nicht_erlaubt');
   window._fbPid = pid;
   try {
     const app = firebase.initializeApp({ apiKey: key, databaseURL: url, projectId: pid, appId: appid || '1:0:web:0' });
@@ -12729,24 +12615,11 @@ function importData(e) {
       saveDocsToIDB(state);
       renderAll();
 
-      if (dbRef) {
-        toast('Import', 'Daten geladen – wird zu Firebase geschrieben…', '⏳');
-        suppressListener = true;
-        const slimJson = JSON.stringify(stripLargeData(state));
-        dbRef.set(slimJson)
-          .then(() => {
-            try { syncBase = syncKopie(JSON.parse(slimJson)); } catch (_) {}
-            toast('Import OK', 'Daten geladen und zu Firebase gespeichert', '✅');
-            showSyncIndicator('↑ Import Sync OK');
-          })
-          .catch(err => {
-            console.error('Import Firebase write error:', err);
-            toast('Teilweise OK', 'Lokal gespeichert, Firebase-Fehler: ' + err.message, '⚠️');
-          })
-          .finally(() => setTimeout(() => { suppressListener = false; }, 3000));
-      } else {
-        toast('Import OK', 'Lokal gespeichert (Firebase nicht verbunden)', '✅');
-      }
+      // B-SEC-2: Speichern über den Worker mit Versionsprüfung. Ein Gesamtersatz, der Mitarbeiter löscht, wird serverseitig abgewiesen.
+      save({ verify: true }).then(r => {
+        if (r && r.ok) toast('Import OK', 'Auf dem Büro-Server gespeichert', '✅');
+        else toast('Import nicht gespeichert', (r && r.grund) || 'Server hat abgelehnt – bitte neu laden', '⚠️');
+      });
     } catch(err) {
       toast('Fehler', 'Ungültige Datei: ' + err.message, '⚠️');
     }
@@ -13043,10 +12916,11 @@ window.addEventListener('load', function() {
   const istProduktion = location.hostname === 'vorburgerlucp-svg.github.io';
   // Produktion: kein Firebase-Zugriff aus der Oberfläche. Bestand kommt ausschließlich über den Worker.
   if (!istLokal) return;
-  const FB_URL    = istLokal ? 'https://demo-lagertool-default-rtdb.firebaseio.com' : 'https://wochenplanung-6b50a-default-rtdb.europe-west1.firebasedatabase.app';
-  const FB_KEY    = istLokal ? 'demo-local-key' : 'AIzaSyBwCjK7nzs8BV3GyFTouVFK16aUWGTntu4';
-  const FB_PID    = istLokal ? 'demo-lagertool' : 'wochenplanung-6b50a';
-  const FB_APPID  = istLokal ? '1:0:web:local' : '1:715914728927:web:7630a296888f052c8f606a';
+  // Nur lokale Emulator-Werte. Produktionswerte stehen absichtlich nicht im Quelltext (B-SEC-5).
+  const FB_URL    = 'https://demo-lagertool-default-rtdb.firebaseio.com';
+  const FB_KEY    = 'demo-local-key';
+  const FB_PID    = 'demo-lagertool';
+  const FB_APPID  = '1:0:web:local';
   // Felder befüllen
   const u = document.getElementById('cfg-fb-url');
   const k = document.getElementById('cfg-fb-apikey');
@@ -14117,37 +13991,12 @@ function printBaustatus(bauId) {
 function forceSave() {
   if (!lagertoolDarfSchreiben()) return lagertoolSchreibsperre('forceSave');
   if (!currentLoginUser?.entwickler) return toast('Zugriff verweigert', 'Nur für Entwickler', '🔒');
-  // Ausdrücklicher Override: schreibt den lokalen Stand UNBEDINGT (kein Merge) und überschreibt parallele Änderungen anderer.
-  if (!confirm('Erzwingt das Schreiben des lokalen Stands nach Firebase und überschreibt parallele Änderungen anderer Nutzer (z.B. Tobias, MCP, Reparatur).\n\nNormalerweise genügt das automatische Speichern. Trotzdem erzwingen?')) return;
-  state._ts = Date.now();
-  const slimState = stripLargeData(state);
-  const slimJson = JSON.stringify(slimState);
-  lagertoolKeinCache( slimJson);
-  saveDocsToIDB(state);
-  if (dbRef) {
-    const btn = document.getElementById('btn-force-save');
-    btn.textContent = '⏳ Speichern…';
-    btn.style.opacity = '0.6';
-    suppressListener = true;
-    const slimJson = JSON.stringify(stripLargeData(state));
-    dbRef.set(slimJson)
-      .then(() => {
-        try { syncBase = syncKopie(JSON.parse(slimJson)); } catch (_) {}
-        btn.innerHTML = '✅ Gespeichert!';
-        btn.style.background = 'var(--green,#4be88a)';
-        showSyncIndicator('↑ Sync OK');
-        setTimeout(() => { btn.innerHTML = '💾 Speichern'; btn.style.opacity = '1'; }, 2000);
-      })
-      .catch(e => {
-        console.error('Firebase write error', e);
-        btn.innerHTML = '❌ Fehler!';
-        btn.style.background = 'var(--red,#e8574b)';
-        setTimeout(() => { btn.innerHTML = '💾 Speichern'; btn.style.opacity = '1'; btn.style.background = 'var(--green,#4be88a)'; }, 3000);
-      })
-      .finally(() => setTimeout(() => { suppressListener = false; }, 2000));
-  } else {
-    toast('Offline', 'Nur lokal gespeichert (Firebase nicht verbunden)', '⚠️');
-  }
+  // B-SEC-2: Kein erzwungenes Überschreiben mehr. Speichern läuft über die Versionsprüfung des Servers;
+  // parallele Änderungen anderer bleiben erhalten. Bei Konflikt wird nichts geschrieben.
+  save({ verify: true }).then(r => {
+    if (r && r.ok) toast('Gespeichert', 'Stand auf dem Büro-Server bestätigt', '✅');
+    else toast('Nicht gespeichert', (r && r.grund) || 'Parallele Änderung – bitte neu laden', '⚠️');
+  });
 }
 </script>
 
