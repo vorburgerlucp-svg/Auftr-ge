@@ -405,13 +405,59 @@
     try {
       const r = await bzCall('GET', '/app/admin/rapporte?siteId=' + encodeURIComponent(b.id));
       if (!aktuell()) return;
+      const alle = (r.rapporte || []).slice().sort((x, y) => String(y.datum || '').localeCompare(String(x.datum || '')));
       inhalt.textContent = '';
       inhalt.className = '';
       if (r.unlesbar) inhalt.appendChild(el('p', r.unlesbar + (r.unlesbar === 1 ? ' Rapport kann nicht gelesen werden und wird ausgelassen.' : ' Rapporte können nicht gelesen werden und werden ausgelassen.'), 'notice'));
-      if (!r.rapporte.length) { inhalt.appendChild(el('p', 'Keine Rapporte zu dieser Baustelle.', 'notice')); return; }
+      if (!alle.length) { inhalt.appendChild(el('p', 'Keine Rapporte zu dieser Baustelle.', 'notice')); return; }
+      const SEITENGROESSE = 20;
+      const filter = { von: '', bis: '', autor: 'all', seite: 0 };
+      const steuer = el('div', null, 'kd-rap-filter');
+      const feld = (label, eingabe) => { const l = el('label', null, 'kd-rap-feld'); l.appendChild(el('span', label)); l.appendChild(eingabe); return l; };
+      const vonEingabe = document.createElement('input'); vonEingabe.type = 'date';
+      const bisEingabe = document.createElement('input'); bisEingabe.type = 'date';
+      const autorAuswahl = document.createElement('select');
+      const optionen = new Map();
+      for (const rap of alle) if (rap.autorId != null && !optionen.has(String(rap.autorId))) optionen.set(String(rap.autorId), rap.autorName || 'Mitarbeiter ' + rap.autorId);
+      autorAuswahl.appendChild(new Option('Alle Mitarbeiter', 'all'));
+      for (const [id, name] of [...optionen.entries()].sort((x, y) => x[1].localeCompare(y[1], 'de'))) autorAuswahl.appendChild(new Option(name, id));
+      steuer.append(feld('Von', vonEingabe), feld('Bis', bisEingabe), feld('Mitarbeiter', autorAuswahl));
+      const zusammenfassung = el('p', null, 'kd-meta kd-rap-summe');
       const liste = el('ul', null, 'kd-rapporte');
-      const sortiert = r.rapporte.slice().sort((x, y) => String(y.datum || '').localeCompare(String(x.datum || '')));
-      for (const rap of sortiert) {
+      const seitenleiste = el('div', null, 'kd-rap-seiten');
+      inhalt.append(steuer, zusammenfassung, liste, seitenleiste);
+      const zurueck = el('button', 'Zurück', 'kd-rap-seite-knopf');
+      zurueck.type = 'button';
+      const weiter = el('button', 'Weiter', 'kd-rap-seite-knopf');
+      weiter.type = 'button';
+      const seitenText = el('span', null, 'kd-meta');
+      seitenleiste.append(zurueck, seitenText, weiter);
+      zurueck.onclick = () => { filter.seite = Math.max(0, filter.seite - 1); anzeigen(); };
+      weiter.onclick = () => { filter.seite += 1; anzeigen(); };
+      const aendern = () => { filter.seite = 0; anzeigen(); };
+      vonEingabe.onchange = () => { filter.von = vonEingabe.value; aendern(); };
+      bisEingabe.onchange = () => { filter.bis = bisEingabe.value; aendern(); };
+      autorAuswahl.onchange = () => { filter.autor = autorAuswahl.value; aendern(); };
+
+      function anzeigen() {
+        // Filter über Rapportdatum (YYYY-MM-DD) und Mitarbeiter-ID. Fehlende Angaben werden nicht ergänzt.
+        const gefiltert = alle.filter(x => (!filter.von || (x.datum || '') >= filter.von) && (!filter.bis || (x.datum || '') <= filter.bis) && (filter.autor === 'all' || String(x.autorId) === filter.autor));
+        const stunden = gefiltert.map(rapStunden).filter(s => s != null);
+        const summe = Math.round(stunden.reduce((s, x) => s + x, 0) * 10) / 10;
+        const ohne = gefiltert.length - stunden.length;
+        zusammenfassung.textContent = gefiltert.length + (gefiltert.length === 1 ? ' Rapport' : ' Rapporte') + ' · Summe ' + summe + ' h' + (ohne ? ' (' + ohne + ' ohne Stundenangabe nicht gezählt)' : '');
+        const seiten = Math.max(1, Math.ceil(gefiltert.length / SEITENGROESSE));
+        filter.seite = Math.min(filter.seite, seiten - 1);
+        const start = filter.seite * SEITENGROESSE;
+        liste.textContent = '';
+        for (const rap of gefiltert.slice(start, start + SEITENGROESSE)) liste.appendChild(rapportEintrag(rap));
+        seitenText.textContent = 'Seite ' + (filter.seite + 1) + ' von ' + seiten;
+        zurueck.disabled = filter.seite === 0;
+        weiter.disabled = filter.seite >= seiten - 1;
+        if (!gefiltert.length) liste.appendChild(el('li', 'Keine Rapporte für diese Auswahl.', 'notice'));
+      }
+
+      function rapportEintrag(rap) {
         const li = el('li', null, 'kd-rapport');
         const kopf = el('button', null, 'kd-rapport-kopf');
         kopf.type = 'button';
@@ -436,9 +482,9 @@
           details.hidden = !offen;
           kopf.setAttribute('aria-expanded', String(offen));
         };
-        liste.appendChild(li);
+        return li;
       }
-      inhalt.appendChild(liste);
+      anzeigen();
     } catch (e) {
       if (!aktuell() || (e && e.code === 'session_changed')) return;
       inhalt.className = 'wp-fehler';
