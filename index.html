@@ -534,6 +534,7 @@
 <button class="nav-btn" onclick="showPage('werkzeug')">Werkzeug</button>
 <button class="nav-btn" onclick="showPage('lager')">Lager</button>
 <button class="nav-btn" onclick="showPage('bestellung')">Bestellung</button>
+<button class="nav-btn" data-seite="excel" onclick="showPage('excel')">Excel-Abgleich</button>
 </div></details>
 <details class="office-nav-group"><summary>Postfach</summary><div class="office-nav-menu">
 <button class="nav-btn" id="nav-anfragen" onclick="showPage('anfragen')">📬 Anfragen <span id="bz-anfragen-count"></span></button>
@@ -657,6 +658,7 @@
 </div>
 
 <!-- ============ BAUSTELLEN-STATUS ============ -->
+<div id="page-excel" class="page"><h2>Excel-Abgleich (Wochenplan)</h2><div id="excel-inhalt"></div></div>
 <div id="page-baustatus" class="page">
   <h2>📊 Baustellen-Status</h2>
   <p class="subtitle">Soll/Ist-Stunden, KW-Übersicht, Nacharbeit & Bewertungen</p>
@@ -4008,6 +4010,7 @@ function showPage(id) {
   if (id === 'werkzeug') { renderWerkzeugDropdowns(); renderWerkzeugPage(); }
   if (id === 'mitarbeiter') renderMitarbeiterPage();
   if (id === 'wochenplan') renderWochenplan();
+  if (id === 'excel' && window.OfficeExcel) OfficeExcel.laden();
   if (id === 'baustatus') renderBaustatus();
   if (id === 'meldungen') { renderMeldungen(); if (bzSession) bzLaden(); else bzRender(); }
   if (id === 'rapporte') { if (bzSession) bzLaden(); else bzRenderRapporte(); }
@@ -14961,6 +14964,8 @@ window.addEventListener('load',()=>{ todoServiceWorker().then(()=>todoPushStatus
 </script>
 <script src="office-rapports.js"></script>
 <script src="office-comms.js"></script>
+<script src="office-excel-core.js"></script>
+<script src="office-excel.js"></script>
 <script src="office-dispo.js"></script>
 
 </body></html>
