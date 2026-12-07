@@ -28,7 +28,8 @@
     return 'req-' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
   };
   const istoDatum = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const angemeldet = () => typeof global.bzSession !== 'undefined' && Boolean(global.bzSession);
+  const aktuelleSitzung = () => (typeof bzSession !== "undefined" ? bzSession : null);
+  const angemeldet = () => Boolean(aktuelleSitzung());
   const fehlerText = e => {
     const c = e && (e.code || e.message);
     return ({
@@ -238,7 +239,7 @@
   // Die Prüfung läuft je Anmeldung einmal; bei Abmeldung wird alles zurückgesetzt (keine Daten einer anderen Sitzung).
   let geprueftFuer = null;
   async function pruefeFeature() {
-    const sitzung = global.bzSession;
+    const sitzung = aktuelleSitzung();
     if (!sitzung) { launcher.hidden = true; return; }
     if (geprueftFuer === sitzung) return;
     geprueftFuer = sitzung;
@@ -252,7 +253,7 @@
   }
   function beobachte() {
     if (!launcher) return;
-    if (!global.bzSession) {
+    if (!aktuelleSitzung()) {
       if (geprueftFuer !== null) {
         geprueftFuer = null;
         epoch++;
