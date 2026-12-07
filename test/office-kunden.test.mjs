@@ -126,3 +126,12 @@ test('Konflikt ohne Abweichungen: keine Hinweise', () => {
   const { hinweise } = konfliktZusammenfuehren({ a: '1' }, { a: '1' }, { a: '1' }, ['a']);
   assert.deepEqual(hinweise, []);
 });
+
+const { dokumentKategorieText } = require('../office-kunden.js');
+
+test('Dokumentkategorien werden verständlich angezeigt, unbekannte gelten als „Nur Büro“', () => {
+  assert.equal(dokumentKategorieText('intern'), 'Nur Büro');
+  assert.equal(dokumentKategorieText('baustelle'), 'Baustelle');
+  assert.equal(dokumentKategorieText('persoenlich'), 'Persönlich');
+  assert.equal(dokumentKategorieText('unbekannt'), 'Nur Büro');
+});

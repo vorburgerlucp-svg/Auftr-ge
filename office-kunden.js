@@ -104,7 +104,13 @@
     return { werte, hinweise };
   }
 
-  const api = { ansichtZeilen, zeitraumText, dublettenAnzeige, kundenAenderung, kundenPflichtFehlt, kundenFehlerText, konfliktZusammenfuehren };
+  // Anzeigetext der Dokumentkategorie (Freigabe nach Kategorie, siehe src/documents-access.js).
+  const KATEGORIE_TEXT = { intern: 'Nur Büro', baustelle: 'Baustelle', persoenlich: 'Persönlich' };
+  function dokumentKategorieText(k) {
+    return KATEGORIE_TEXT[k] || KATEGORIE_TEXT.intern;
+  }
+
+  const api = { ansichtZeilen, zeitraumText, dublettenAnzeige, kundenAenderung, kundenPflichtFehlt, kundenFehlerText, konfliktZusammenfuehren, dokumentKategorieText };
   global.officeKunden = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 
@@ -241,7 +247,60 @@
     bearbeiten.type = 'button';
     bearbeiten.onclick = () => kdFormular(b);
     aside.appendChild(bearbeiten);
-    aside.appendChild(el('p', 'Dokumente, Fotos, Rapporte, Nachrichten und Aufgaben sind noch nicht angebunden (offen in P4).', 'notice'));
+    const dokSek = el('section', null, 'kd-abschnitt');
+    dokSek.appendChild(el('h4', 'Dokumente'));
+    const dokInhalt = el('div', 'Lade Dokumente …', 'notice');
+    dokSek.appendChild(dokInhalt);
+    aside.appendChild(dokSek);
+    kdDokumenteLaden(b, dokInhalt);
+    aside.appendChild(el('p', 'Fotos, Rapporte, Nachrichten und Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
+  }
+
+  // Dokumente der Baustelle (GET /app/admin/baustellen/:id/dokumente). Nur sichtbare Kategorien, Download über die API.
+  async function kdDokumenteLaden(b, inhalt) {
+    const aktuell = () => kdAuswahl === b.id && inhalt.isConnected;
+    try {
+      const r = await bzCall('GET', '/app/admin/baustellen/' + encodeURIComponent(b.id) + '/dokumente');
+      if (!aktuell()) return;
+      inhalt.textContent = '';
+      if (!r.dokumente.length) { inhalt.className = 'notice'; inhalt.textContent = 'Keine Dokumente hinterlegt.'; return; }
+      const liste = el('ul', null, 'kd-dokumente');
+      for (const d of r.dokumente) {
+        const li = el('li', null, 'kd-dokument');
+        const info = el('span', null, 'kd-dok-info');
+        info.appendChild(el('span', d.fileName || 'Dokument', 'kd-dok-name'));
+        const meta = [dokumentKategorieText(d.kategorie), d.dokumentart, d.seiten ? d.seiten + ' S.' : null].filter(Boolean).join(' · ');
+        info.appendChild(el('span', meta, 'kd-meta'));
+        li.appendChild(info);
+        const knopf = el('button', 'Herunterladen', 'wp-btn kd-dok-laden');
+        knopf.type = 'button';
+        knopf.onclick = async () => {
+          knopf.disabled = true;
+          try {
+            const blob = await bzCall('GET', '/app/admin/baustellen/' + encodeURIComponent(b.id) + '/dokumente/' + encodeURIComponent(d.id) + '/datei', undefined, { binary: true });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = d.fileName || 'dokument';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } catch (e) {
+            if (e && e.code !== 'session_changed') knopf.textContent = 'Fehlgeschlagen';
+          } finally {
+            knopf.disabled = false;
+          }
+        };
+        li.appendChild(knopf);
+        liste.appendChild(li);
+      }
+      inhalt.appendChild(liste);
+    } catch (e) {
+      if (!aktuell() || (e && e.code === 'session_changed')) return;
+      inhalt.className = 'wp-fehler';
+      inhalt.textContent = 'Dokumente konnten nicht geladen werden. Bitte erneut versuchen.';
+    }
   }
 
   // Formular für Neuanlage (b = null) und Bearbeitung einer Baustelle samt Kundenstamm.
