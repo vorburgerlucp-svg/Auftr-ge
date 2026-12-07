@@ -173,6 +173,9 @@
     try {
       const r = C.xlsxZeilenLesen(await file.arrayBuffer(), global.XLSX);
       if (!r.ok) return setStatus(FEHLER_DATEI[r.fehler] || r.fehler, 'fehler');
+      // Sperre für TEST-Wochenpläne und unklare Sync-Dateien: kein Vergleich, keine Vorschau, keine Übernahme.
+      const sperre = C.importSperre(file.name, r.sync);
+      if (sperre) return setStatus(sperre, 'fehler');
       const w = C.wochenplanAusTabelle(r.rows);
       if (!w.ok) return setStatus(FEHLER_DATEI[w.fehler] || w.fehler, 'fehler');
       const v = C.validiereZeilen(w.zeilen);
@@ -239,11 +242,14 @@
     wurzel.textContent = '';
     wurzel.append(
       el('p', 'Vorschau verändert nichts. Die Übernahme erfolgt erst nach ausdrücklicher Bestätigung und legt nur fehlende Einträge an. Bestehende oder abweichende Einträge bleiben unangetastet.', 'notice'),
-      (() => { const i = el('input'); i.type = 'file'; i.accept = '.xlsx'; i.id = 'excel-datei'; i.onchange = () => datei(i.files && i.files[0]); const l = el('label', null, 'au-feld'); l.append(el('span', 'Wochenplan (XLSX)'), i); return l; })(),
+      (() => { const i = el('input'); i.type = 'file'; i.accept = '.xlsx'; i.id = 'office-excel-datei'; i.onchange = () => datei(i.files && i.files[0]); const l = el('label', null, 'au-feld'); l.append(el('span', 'Wochenplan (XLSX)'), i); return l; })(),
     );
-    const st = el('div', '', 'au-meta'); st.id = 'excel-status'; wurzel.append(st);
-    const vo = el('div'); vo.id = 'excel-vorschau'; wurzel.append(vo);
-    const pr = el('div'); pr.id = 'excel-protokoll'; wurzel.append(pr);
+    const st = el('div', '', 'au-meta'); st.id = 'excel-status';
+    const vo = el('div'); vo.id = 'excel-vorschau';
+    const pr = el('div'); pr.id = 'excel-protokoll';
+    const erg = el('div'); erg.id = 'office-excel-ergebnis';
+    erg.append(st, vo, pr);
+    wurzel.append(erg);
   }
 
   function init() {

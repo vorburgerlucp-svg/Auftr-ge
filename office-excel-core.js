@@ -81,6 +81,31 @@
   }
 
   // XLSX lesen: Erste Tabelle, Rohwerte. Prüft Größe und Zip-Signatur. XLSX-Bibliothek muss lokal geladen sein.
+  // Sperre wie im Wochenplan-Import (index.html, wpTestDateiPruefung): TEST im Dateinamen oder ein _Sync-Blatt
+  // mit testfile=true bzw. ungültigem Marker. Ein produktiver Import wird dann nicht vorbereitet.
+  const TEST_MELDUNG = 'TEST-Wochenplan erkannt. Import in den produktiven Wochenplan ist gesperrt.';
+  const SYNC_UNKLAR_MELDUNG = 'Wochenplan mit unklarem Sync-Status erkannt. Produktiver Import wurde aus Sicherheitsgründen gesperrt.';
+  function istTestDateiname(name) {
+    return /(^|[^a-zäöüß])test(?![a-zäöüß])/i.test(String(name || ''));
+  }
+  function syncStatus(wb) {
+    const blatt = ((wb && wb.SheetNames) || []).find(n => String(n).trim().toLowerCase() === '_sync');
+    if (!blatt) return 'kein-sync';
+    const ws = wb.Sheets && wb.Sheets[blatt];
+    const a1 = ws && ws.A1, b1 = ws && ws.B1;
+    if (!a1 || String(a1.v ?? '').trim().toLowerCase() !== 'testfile' || !b1) return 'sync-unklar';
+    const wert = typeof b1.v === 'boolean' ? b1.v : String(b1.v ?? '').trim().toLowerCase();
+    if (wert === true || wert === 'true') return 'testfile=true';
+    if (wert === false || wert === 'false') return 'testfile=false';
+    return 'sync-unklar';
+  }
+  // Liefert eine Sperrmeldung oder '' (kein Sperrgrund).
+  function importSperre(dateiname, sync) {
+    if (istTestDateiname(dateiname)) return TEST_MELDUNG;
+    if (sync === 'testfile=true') return TEST_MELDUNG;
+    if (sync === 'sync-unklar') return SYNC_UNKLAR_MELDUNG;
+    return '';
+  }
   function xlsxZeilenLesen(bytes, xlsx) {
     if (!bytes || !bytes.byteLength) return { ok: false, fehler: 'datei_leer' };
     if (bytes.byteLength > MAX_BYTES) return { ok: false, fehler: 'datei_zu_gross' };
@@ -91,7 +116,7 @@
     const name = (wb.SheetNames || [])[0];
     if (!name) return { ok: false, fehler: 'kein_blatt' };
     const rows = xlsx.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: false, blankrows: false });
-    return { ok: true, blatt: name, rows };
+    return { ok: true, blatt: name, rows, sync: syncStatus(wb) };
   }
 
   // Antwort von POST /app/admin/planning/excel-abgleich in Prüfgruppen teilen. Reine Anzeige: nichts wird verändert.
@@ -119,7 +144,7 @@
     return g;
   }
 
-  const api = { MAX_BYTES, MAX_ZEILEN, MAX_TAGE, istDatum, wochenplanAusTabelle, validiereZeilen, zeitraumFuer, xlsxZeilenLesen, abgleichGruppen };
+  const api = { MAX_BYTES, MAX_ZEILEN, MAX_TAGE, istDatum, wochenplanAusTabelle, validiereZeilen, zeitraumFuer, xlsxZeilenLesen, abgleichGruppen, importSperre, istTestDateiname };
   global.OfficeExcelCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
