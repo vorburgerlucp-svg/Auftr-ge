@@ -4661,20 +4661,34 @@ function deleteArtikel(id) {
 // Bestandsänderung nur über die serverseitige Lagerbuchung (idempotent, Mengenprüfung, Mehrbenutzer-sicher).
 // Der direkte Bestandsschreibweg ist gesperrt (bestand_nur_ueber_buchung). Früher wurde der lokale Bestand
 // geändert und still verworfen; jetzt wird der Serverwert übernommen oder ein Fehler angezeigt.
+// Zentrale Buchungsfunktion. requestId macht Wiederholungen (verlorene Antwort, Doppelklick) idempotent.
+// Liefert { ok, bestand, duplicate } oder wirft den Fehler des Servers.
+async function bestandBuchenAtomar(artikelId, delta, requestId) {
+  if (!bzSession || !bzSession.token) throw Object.assign(new Error('keine_buero_sitzung'), { code: 'keine_buero_sitzung' });
+  const rid = requestId || ('req-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''));
+  let res;
+  try {
+    res = await bzCall('POST', '/app/office/lager/buchung', { requestId: rid, artikelId, delta });
+  } catch (e) {
+    // Gleiche Anfrage-ID mit anderem Inhalt: nichts gebucht, dem Aufrufer als Konflikt melden.
+    if (e && e.code === 'requestId_konflikt') return { ok: false, konflikt: true, code: e.code };
+    throw e;
+  }
+  const neu = Number(res && res.bestand);
+  if (!Number.isFinite(neu)) throw Object.assign(new Error('kein_bestand'), { code: 'kein_bestand' });
+  // Basis angleichen: die Buchung ist bereits auf dem Server und darf im nächsten Speichern nicht erneut auffallen.
+  const basis = syncBase && (syncBase.artikel || []).find(x => x.id === artikelId);
+  if (basis) basis.bestand = neu;
+  return { ok: true, bestand: neu, duplicate: res.duplicate === true };
+}
+
 async function updateBestand(id, delta) {
   const a = state.artikel.find(x => x.id === id);
   if (!a) return;
-  if (!bzSession || !bzSession.token) { toast('Nicht gebucht', 'Bitte im Büro anmelden.', '⚠️'); return; }
-  const zufall = new Uint8Array(12); crypto.getRandomValues(zufall);
-  const requestId = 'req-' + Array.from(zufall, b => b.toString(16).padStart(2, '0')).join('');
   try {
-    const res = await bzCall('POST', '/app/office/lager/buchung', { requestId, artikelId: id, delta });
-    const neu = Number(res && res.bestand);
-    if (!Number.isFinite(neu)) throw new Error('kein_bestand');
-    a.bestand = neu;
-    // Basis angleichen: die Buchung ist bereits auf dem Server, sie darf im nächsten Speichern nicht erneut auffallen.
-    const basis = syncBase && (syncBase.artikel || []).find(x => x.id === id);
-    if (basis) basis.bestand = neu;
+    const res = await bestandBuchenAtomar(id, delta);
+    if (!res.ok) throw Object.assign(new Error(res.code || 'konflikt'), { code: res.code || 'konflikt' });
+    a.bestand = res.bestand;
   } catch (e) {
     const grund = e && (e.code || e.error);
     toast('Nicht gebucht', grund === 'bestand_negativ' ? 'Bestand reicht nicht aus.' : 'Buchung abgelehnt (' + (grund || 'Fehler') + '). Bitte Seite neu laden.', '⚠️');
