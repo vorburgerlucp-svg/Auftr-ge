@@ -756,7 +756,7 @@ function doLogout() {
   window.PilotPin?.close();
   window.MonteurAssistant?.reset();
   currentLoginUser = null;
-  MonteurApi.endSession();
+  MonteurApi.logout();
   state = emptyState();
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('login-name').value = '';

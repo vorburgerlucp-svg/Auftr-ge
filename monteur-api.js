@@ -124,6 +124,12 @@
     },
     hasSession() { return Boolean(token); },
     endSession() { generation++; token = null; global.PilotDocuments?.resetSession(); },
+    // Abmeldung des Geräts: Sitzung serverseitig widerrufen (nur diese Sitzung). Fehler werden ignoriert, die lokale Abmeldung gilt.
+    logout() {
+      const t = token;
+      if (t) global.fetch(baseUrl + '/app/monteur/logout', { method: 'POST', credentials: 'omit', keepalive: true, headers: { Authorization: 'Bearer ' + t } }).catch(() => {});
+      this.endSession();
+    },
     newRequestId,
 
     // Anmeldung mit Name und PIN. Das Ergebnis ist nur die Sitzung, keine Mitarbeiterdaten.
