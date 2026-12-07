@@ -261,7 +261,13 @@
     fotoSek.appendChild(fotoInhalt);
     aside.appendChild(fotoSek);
     kdFotosLaden(b, fotoInhalt);
-    aside.appendChild(el('p', 'Rapporte, Nachrichten und Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
+    const rapSek = el('section', null, 'kd-abschnitt');
+    rapSek.appendChild(el('h4', 'Arbeitsrapporte'));
+    const rapInhalt = el('div', 'Lade Rapporte …', 'notice');
+    rapSek.appendChild(rapInhalt);
+    aside.appendChild(rapSek);
+    kdRapporteLaden(b, rapInhalt);
+    aside.appendChild(el('p', 'Nachrichten und Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
   }
 
   // Büro-Upload über die bestehende Batch-Pipeline: create → file (je Datei) → confirm mit der gewählten Baustelle.
@@ -377,6 +383,53 @@
       }
     };
     return wrap;
+  }
+
+  // Arbeitsrapporte der Baustelle (GET /app/admin/rapporte?siteId=). Zusammenfassung je Rapport, Details auf Klick.
+  const RAP_FELDER = [['Zeit', r => r.timeStart && r.timeEnd ? r.timeStart + ' – ' + r.timeEnd : null], ['Pause', r => r.breakMinutes != null ? r.breakMinutes + ' min' : null], ['Stunden gesamt', r => r.totalHours != null ? String(r.totalHours) : null], ['Material', r => r.materialUsed], ['Probleme', r => r.issues], ['Mehrarbeit', r => r.extraWork], ['Notizen', r => r.notes], ['Eingereicht', r => fotoDatum(r.submittedAt)]];
+  async function kdRapporteLaden(b, inhalt) {
+    const aktuell = () => kdAuswahl === b.id && inhalt.isConnected;
+    try {
+      const r = await bzCall('GET', '/app/admin/rapporte?siteId=' + encodeURIComponent(b.id));
+      if (!aktuell()) return;
+      inhalt.textContent = '';
+      inhalt.className = '';
+      if (r.unlesbar) inhalt.appendChild(el('p', r.unlesbar + (r.unlesbar === 1 ? ' Rapport kann nicht gelesen werden und wird ausgelassen.' : ' Rapporte können nicht gelesen werden und werden ausgelassen.'), 'notice'));
+      if (!r.rapporte.length) { inhalt.appendChild(el('p', 'Keine Rapporte zu dieser Baustelle.', 'notice')); return; }
+      const liste = el('ul', null, 'kd-rapporte');
+      const sortiert = r.rapporte.slice().sort((x, y) => String(y.datum || '').localeCompare(String(x.datum || '')));
+      for (const rap of sortiert) {
+        const li = el('li', null, 'kd-rapport');
+        const kopf = el('button', null, 'kd-rapport-kopf');
+        kopf.type = 'button';
+        kopf.setAttribute('aria-expanded', 'false');
+        kopf.appendChild(el('span', fotoDatum(rap.datum ? rap.datum + 'T12:00:00' : null) || rap.datum || '–', 'kd-dok-name'));
+        kopf.appendChild(el('span', (rap.autorName || 'Unbekannt') + (rap.totalHours != null ? ' · ' + rap.totalHours + ' h' : ''), 'kd-meta'));
+        if (rap.workPerformed) kopf.appendChild(el('span', rap.workPerformed.length > 90 ? rap.workPerformed.slice(0, 90) + '…' : rap.workPerformed, 'kd-meta'));
+        li.appendChild(kopf);
+        const details = el('dl', null, 'kd-stamm kd-rapport-details');
+        details.hidden = true;
+        for (const [label, fn] of RAP_FELDER) {
+          const wert = fn(rap);
+          if (!wert) continue;
+          details.appendChild(el('dt', label));
+          details.appendChild(el('dd', wert));
+        }
+        if (rap.workPerformed) { details.appendChild(el('dt', 'Ausgeführte Arbeiten')); details.appendChild(el('dd', rap.workPerformed)); }
+        li.appendChild(details);
+        kopf.onclick = () => {
+          const offen = details.hidden;
+          details.hidden = !offen;
+          kopf.setAttribute('aria-expanded', String(offen));
+        };
+        liste.appendChild(li);
+      }
+      inhalt.appendChild(liste);
+    } catch (e) {
+      if (!aktuell() || (e && e.code === 'session_changed')) return;
+      inhalt.className = 'wp-fehler';
+      inhalt.textContent = 'Rapporte konnten nicht geladen werden. Bitte erneut versuchen.';
+    }
   }
 
   // Fotos der Baustelle aus den Stapeln (GET /app/admin/batches/fotos). Vorschau lädt die Bilder über die API (mit Anmeldung).
