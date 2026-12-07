@@ -19,7 +19,10 @@ test('repeated Firebase updater never mutates captured local snapshot or duplica
  const remote={ferienAntraege:[{id:'f1'}],plan:{'2026-11-30':{x:{maId:'m1',bsId:'s'}}},_ts:1};
  const local=structuredClone(remote);local.plan['2026-11-30']={};const attempts=[];
  const copy=x=>JSON.parse(JSON.stringify(x));
- const ctx=vm.createContext({state:local,syncBase:copy(remote),currentLoginUser:{id:'o1'},stripLargeData:copy,syncKopie:copy,
+ // Zeitstempel (_ts = Date.now()) festhalten: beide Versuche sollen denselben Stand ergeben, nicht von der Uhr abhängen.
+ const FIXED_NOW=1796582638919;
+ class FixedDate extends Date{static now(){return FIXED_NOW;}}
+ const ctx=vm.createContext({Date:FixedDate,state:local,syncBase:copy(remote),currentLoginUser:{id:'o1'},stripLargeData:copy,syncKopie:copy,
   syncKanon:x=>JSON.stringify(x),syncMergeStand:(_,l)=>({merged:l,konflikte:[],geaendert:true}),syncStandUebernehmen(){},renderAll(){},console,
   planungSpeichernVorab:async()=>({ok:true,angewendet:[],abgelehnt:[]}),
   dbRef:{transaction:async updater=>{const first=updater(JSON.stringify(remote));attempts.push(JSON.parse(first));const last=updater(JSON.stringify(remote));attempts.push(JSON.parse(last));return {committed:true,snapshot:{val:()=>last}};}}
