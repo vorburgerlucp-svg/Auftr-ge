@@ -322,6 +322,26 @@
   <div id="assistant-inline"></div>
 </div>
 
+<!-- PAGE: BETRIEBSWISSEN (P8, nur lesen, nur veröffentlichte Fassungen) -->
+<div id="page-wissen" class="page">
+  <h1>📘 Betriebswissen</h1>
+  <p class="subtitle">Regeln und Abläufe des Betriebs. Nur lesen.</p>
+  <div class="card">
+    <label for="wissen-sprache">Sprache</label>
+    <select id="wissen-sprache" onchange="setWissenSprache(this.value)" style="font-size:16px">
+      <option value="de">Deutsch</option>
+      <option value="fr">Français</option>
+      <option value="pl">Polski</option>
+      <option value="en">English</option>
+      <option value="sr">Srpski</option>
+      <option value="it">Italiano</option>
+    </select>
+    <label for="wissen-suche">Suchen</label>
+    <input id="wissen-suche" type="search" placeholder="Stichwort eingeben" autocomplete="off" style="font-size:16px" oninput="renderWissen()">
+  </div>
+  <div id="wissen-inhalt"></div>
+</div>
+
 <!-- PAGE: MELDUNGEN -->
 <div id="page-meldungen" class="page">
   <button class="btn btn-sm sub-back" type="button" onclick="showPage('wochenplan')">← Einsatzplan</button>
@@ -379,6 +399,9 @@
 <nav class="bottom-nav">
   <button class="nav-item" data-page="wochenplan" onclick="showPage('wochenplan')">
     <span class="ico">📅</span><span class="lbl">Einsatzplan</span>
+  </button>
+  <button class="nav-item" data-page="wissen" onclick="showPage('wissen')">
+    <span class="ico">📘</span><span class="lbl">Betriebswissen</span>
   </button>
   <button class="nav-item" data-page="assistent" onclick="showPage('assistent')">
     <span class="ico">🤖</span><span class="lbl">KI-Assistent</span>
@@ -777,6 +800,101 @@ function finishLogin() {
 // ════════════════════════════════════════════════════════
 // NAVIGATION
 // ════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════
+// BETRIEBSWISSEN (P8) – nur lesend. Der Worker liefert nur veröffentlichte, nicht archivierte Fassungen
+// des eigenen Mandanten. Fehlende Übersetzungen werden gekennzeichnet, die deutsche Fassung bleibt sichtbar.
+// ════════════════════════════════════════════════════════
+const WISSEN_SPRACH_KEY = 'lagertool_monteur_sprache';
+const WISSEN_SPRACHEN_OK = ['de', 'fr', 'pl', 'en', 'sr', 'it'];
+let wissenDaten = null;      // { sprache, eintraege }
+let wissenStatus = '';       // Lade- oder Fehlertext
+let wissenLaedt = false;
+
+function wissenSprache() {
+  let s = 'de';
+  try { s = localStorage.getItem(WISSEN_SPRACH_KEY) || 'de'; } catch (_) {}
+  return WISSEN_SPRACHEN_OK.includes(s) ? s : 'de';
+}
+
+async function ladeWissen() {
+  const sprache = wissenSprache();
+  if (wissenLaedt) return;
+  wissenLaedt = true; wissenStatus = 'Betriebswissen wird geladen …';
+  renderWissen();
+  try {
+    const r = await MonteurApi.get('/app/monteur/wissen', { sprache });
+    wissenDaten = { sprache, eintraege: Array.isArray(r && r.eintraege) ? r.eintraege : [] };
+    wissenStatus = '';
+  } catch (e) {
+    wissenStatus = 'Betriebswissen konnte nicht geladen werden. Bitte Verbindung prüfen und erneut versuchen.';
+  } finally {
+    wissenLaedt = false;
+    renderWissen();
+  }
+}
+
+function setWissenSprache(wert) {
+  try { localStorage.setItem(WISSEN_SPRACH_KEY, WISSEN_SPRACHEN_OK.includes(wert) ? wert : 'de'); } catch (_) {}
+  wissenDaten = null;
+  ladeWissen();
+}
+
+function renderWissen() {
+  const box = document.getElementById('wissen-inhalt');
+  if (!box) return;
+  const sel = document.getElementById('wissen-sprache');
+  if (sel && sel.value !== wissenSprache()) sel.value = wissenSprache();
+  if (!wissenDaten && !wissenLaedt && !wissenStatus) { ladeWissen(); return; }
+  box.textContent = '';
+  if (wissenStatus) {
+    const p = document.createElement('div');
+    p.className = 'card'; p.style.fontSize = '14px'; p.textContent = wissenStatus;
+    box.appendChild(p);
+  }
+  if (!wissenDaten) return;
+  const suche = (document.getElementById('wissen-suche')?.value || '').trim().toLowerCase();
+  const treffer = wissenDaten.eintraege.filter(e => !suche ||
+    [e.titel, e.text, e.kategorieLabel].some(x => String(x || '').toLowerCase().includes(suche)));
+  if (!wissenDaten.eintraege.length) {
+    box.appendChild(Object.assign(document.createElement('p'), { className: 'subtitle', textContent: 'Noch kein veröffentlichtes Betriebswissen.' }));
+    return;
+  }
+  if (!treffer.length) {
+    box.appendChild(Object.assign(document.createElement('p'), { className: 'subtitle', textContent: 'Kein Eintrag passt zur Suche.' }));
+    return;
+  }
+  // Gruppierung nach Kategorie in der Reihenfolge der Liste (Worker sortiert nach Kategorie und Titel).
+  const gruppen = new Map();
+  for (const e of treffer) {
+    const name = e.kategorieLabel || 'Allgemein';
+    if (!gruppen.has(name)) gruppen.set(name, []);
+    gruppen.get(name).push(e);
+  }
+  for (const [name, liste] of gruppen) {
+    box.appendChild(Object.assign(document.createElement('h2'), { textContent: name, style: 'font-size:15px;margin:16px 0 6px' }));
+    for (const e of liste) {
+      const d = document.createElement('details');
+      d.className = 'card';
+      d.style.padding = '0';
+      const s = document.createElement('summary');
+      s.textContent = e.titel || '(ohne Titel)';
+      s.style.cssText = 'padding:14px;font-weight:700;font-size:15px;cursor:pointer;min-height:44px';
+      d.appendChild(s);
+      const body = document.createElement('div');
+      body.style.cssText = 'padding:0 14px 14px;font-size:15px;line-height:1.5;white-space:pre-wrap';
+      if (e.uebersetzungFehlt) {
+        const hinweis = document.createElement('div');
+        hinweis.style.cssText = 'font-size:13px;color:var(--muted);margin-bottom:8px';
+        hinweis.textContent = 'Keine Übersetzung vorhanden. Es wird die deutsche Fassung angezeigt.';
+        body.appendChild(hinweis);
+      }
+      body.appendChild(document.createTextNode(e.text || ''));
+      d.appendChild(body);
+      box.appendChild(d);
+    }
+  }
+}
+
 function showPage(id, silent) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
@@ -793,6 +911,7 @@ function showPage(id, silent) {
   if (id === 'meldungen') renderMeldungen();
   if (id === 'profil') renderProfil();
   if (id === 'werkzeug') renderWerkzeugPage();
+  if (id === 'wissen') ladeWissen();   // bei jedem Öffnen neu laden (auch nach Verbindungsfehler)
 }
 
 // ════════════════════════════════════════════════════════
