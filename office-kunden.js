@@ -273,7 +273,12 @@
     nachSek.appendChild(nachInhalt);
     aside.appendChild(nachSek);
     kdNachrichtenLaden(b, nachInhalt);
-    aside.appendChild(el('p', 'Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
+    const aufSek = el('section', null, 'kd-abschnitt');
+    aufSek.appendChild(el('h4', 'Aufgaben'));
+    const aufInhalt = el('div', 'Lade Aufgaben …', 'notice');
+    aufSek.appendChild(aufInhalt);
+    aside.appendChild(aufSek);
+    kdAufgabenLaden(b, aufInhalt);
   }
 
   // Büro-Upload über die bestehende Batch-Pipeline: create → file (je Datei) → confirm mit der gewählten Baustelle.
@@ -576,6 +581,45 @@
       return form;
     }
     await laden();
+  }
+
+  // Aufgaben (To-dos) der Baustelle: nur Lesen. Quelle ist GET /app/admin/todos?siteId= (bestehender Aufgabenbestand).
+  const AUF_STATUS = { open: 'offen', seen: 'gesehen', processing: 'in Bearbeitung', completed: 'erledigt', closed: 'geschlossen' };
+  async function kdAufgabenLaden(b, inhalt) {
+    const aktuell = () => kdAuswahl === b.id && inhalt.isConnected;
+    try {
+      const r = await bzCall('GET', '/app/admin/todos?siteId=' + encodeURIComponent(b.id));
+      if (!aktuell()) return;
+      const liste = (r.todos || []).slice().sort((x, y) => Number(y.erledigt === false) - Number(x.erledigt === false) || (y.priority || 0) - (x.priority || 0) || String(x.dueDate || '9999').localeCompare(String(y.dueDate || '9999')));
+      inhalt.textContent = '';
+      inhalt.className = '';
+      if (!liste.length) { inhalt.appendChild(el('p', 'Keine Aufgaben zu dieser Baustelle.', 'notice')); return; }
+      const ul = el('ul', null, 'kd-rapporte');
+      for (const t of liste) {
+        const li = el('li', null, 'kd-rapport');
+        const kopf = el('button', null, 'kd-rapport-kopf');
+        kopf.type = 'button';
+        kopf.setAttribute('aria-expanded', 'false');
+        const prio = t.priority === 1 ? 'P1 · ' : t.priority === 2 ? 'P2 · ' : '';
+        kopf.appendChild(el('span', prio + (t.text || 'ohne Text'), 'kd-dok-name'));
+        const faellig = t.dueDate ? 'fällig ' + rapDatum(t.dueDate) + (t.dueTime ? ' ' + t.dueTime : '') : 'ohne Fälligkeit';
+        kopf.appendChild(el('span', (AUF_STATUS[t.status] || t.status || 'offen') + ' · ' + faellig + (t.zustaendig ? ' · ' + t.zustaendig : ''), 'kd-meta'));
+        li.appendChild(kopf);
+        const details = el('div', null, 'kd-rapport-details');
+        details.hidden = true;
+        if (t.notiz) details.appendChild(el('p', t.notiz));
+        if (t.erstelltAm) details.appendChild(el('p', 'Angelegt: ' + (fotoDatum(t.erstelltAm) || '–') + (t.erstelltVon ? ' von ' + t.erstelltVon : ''), 'kd-meta'));
+        if (t.quelle) details.appendChild(el('p', 'Quelle: ' + t.quelle, 'kd-meta'));
+        li.appendChild(details);
+        kopf.onclick = () => { const offen = details.hidden; details.hidden = !offen; kopf.setAttribute('aria-expanded', String(offen)); };
+        ul.appendChild(li);
+      }
+      inhalt.appendChild(ul);
+    } catch (e) {
+      if (!aktuell() || (e && e.code === 'session_changed')) return;
+      inhalt.className = 'wp-fehler';
+      inhalt.textContent = 'Aufgaben konnten nicht geladen werden. Bitte erneut versuchen.';
+    }
   }
 
   // Fotos der Baustelle aus den Stapeln (GET /app/admin/batches/fotos). Vorschau lädt die Bilder über die API (mit Anmeldung).
