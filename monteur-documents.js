@@ -129,7 +129,7 @@ async function refresh(){
  if(a.key!==sessionKey){generation++;queue?.pause();root?.replaceChildren();if(root)root.hidden=true;sessionKey=a.key;enabled=false;}
  const v=generation;
  try{const f=await a.get(a.prefix+'/features');if(!current(a,v))return;enabled=f.documentsEnabled===true;launcher.hidden=!enabled;if(!enabled)return;
-  const data=await a.get(a.prefix+'/messages',{unread:'true'});if(current(a,v))launcher.textContent='✉ Nachrichten'+(data.messages.length?' ('+data.messages.length+')':'');
+  const data=await a.get(a.prefix+'/messages',{unread:'true'});if(current(a,v))launcher.textContent=(a.prefix==='/app/admin'?'✉ Postfach':'✉ Nachrichten')+(data.messages.length?' ('+data.messages.length+')':'');
  }catch{if(current(a,v)){enabled=false;launcher.hidden=true;}}
 }
 function mount(){
