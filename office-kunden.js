@@ -267,7 +267,13 @@
     rapSek.appendChild(rapInhalt);
     aside.appendChild(rapSek);
     kdRapporteLaden(b, rapInhalt);
-    aside.appendChild(el('p', 'Nachrichten und Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
+    const nachSek = el('section', null, 'kd-abschnitt');
+    nachSek.appendChild(el('h4', 'Nachrichten'));
+    const nachInhalt = el('div', 'Lade Nachrichten …', 'notice');
+    nachSek.appendChild(nachInhalt);
+    aside.appendChild(nachSek);
+    kdNachrichtenLaden(b, nachInhalt);
+    aside.appendChild(el('p', 'Aufgaben folgen in den nächsten Schritten.', 'notice kd-folgt'));
   }
 
   // Büro-Upload über die bestehende Batch-Pipeline: create → file (je Datei) → confirm mit der gewählten Baustelle.
@@ -490,6 +496,86 @@
       inhalt.className = 'wp-fehler';
       inhalt.textContent = 'Rapporte konnten nicht geladen werden. Bitte erneut versuchen.';
     }
+  }
+
+  // Nachrichten zur Baustelle: Monteur-Anfragen aus GET /app/admin/requests (nach siteId gefiltert).
+  // Antwort über den bestehenden Schreibweg POST /app/admin/requests/:id/reply. Keine neuen Speicher.
+  const NACH_ART = { vehicle_service: 'Fahrzeug-Service', vehicle_repair: 'Fahrzeug-Reparatur', tool_repair: 'Werkzeug-Reparatur', material_request: 'Materialanfrage', site_issue: 'Baustellenproblem', general: 'Nachricht', document_upload: 'Dokument zur Prüfung', done_report: 'Fertigmeldung', delay_report: 'Verzögerungsmeldung', vacation_request: 'Ferienantrag' };
+  const NACH_STATUS = [['neu', 'neu'], ['in_bearbeitung', 'in Bearbeitung'], ['terminiert', 'terminiert'], ['bereit', 'bereit'], ['erledigt', 'erledigt'], ['abgelehnt', 'abgelehnt']];
+  const NACH_ANZAHL = 20;
+  async function kdNachrichtenLaden(b, inhalt) {
+    const aktuell = () => kdAuswahl === b.id && inhalt.isConnected;
+    const laden = async () => {
+      inhalt.textContent = 'Lade Nachrichten …';
+      inhalt.className = 'notice';
+      try {
+        const r = await bzCall('GET', '/app/admin/requests');
+        if (!aktuell()) return;
+        const liste = (r.requests || []).filter(x => String(x.siteId) === String(b.id)).sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+        inhalt.textContent = '';
+        inhalt.className = '';
+        if (!liste.length) { inhalt.appendChild(el('p', 'Keine Nachrichten zu dieser Baustelle.', 'notice')); return; }
+        const zeige = liste.slice(0, NACH_ANZAHL);
+        if (liste.length > NACH_ANZAHL) inhalt.appendChild(el('p', 'Die ' + NACH_ANZAHL + ' neuesten von ' + liste.length + ' Nachrichten werden angezeigt.', 'notice'));
+        const ul = el('ul', null, 'kd-rapporte');
+        for (const n of zeige) ul.appendChild(nachrichtEintrag(n));
+        inhalt.appendChild(ul);
+      } catch (e) {
+        if (!aktuell() || (e && e.code === 'session_changed')) return;
+        inhalt.className = 'wp-fehler';
+        inhalt.textContent = 'Nachrichten konnten nicht geladen werden. Bitte erneut versuchen.';
+      }
+    };
+    function nachrichtEintrag(n) {
+      const li = el('li', null, 'kd-rapport');
+      const kopf = el('button', null, 'kd-rapport-kopf');
+      kopf.type = 'button';
+      kopf.setAttribute('aria-expanded', 'false');
+      kopf.appendChild(el('span', (NACH_ART[n.kind] || 'Nachricht') + ' · ' + (n.status || 'neu'), 'kd-dok-name'));
+      kopf.appendChild(el('span', (n.message || '').length > 90 ? n.message.slice(0, 90) + '…' : (n.message || '–'), 'kd-meta'));
+      li.appendChild(kopf);
+      const details = el('div', null, 'kd-rapport-details');
+      details.hidden = true;
+      details.appendChild(el('p', n.message || '–'));
+      const meta = [['Eingegangen', fotoDatum(n.createdAt)], ['Dringlichkeit', n.dringlichkeit], ['Antwort', n.reply], ['Termin', n.appointmentDate ? n.appointmentDate + (n.appointmentTime ? ' ' + n.appointmentTime : '') : null], ['Abholort', n.pickupLocation]];
+      for (const [label, wert] of meta) if (wert) details.appendChild(el('p', label + ': ' + wert, 'kd-meta'));
+      if (!['erledigt', 'abgelehnt'].includes(n.status)) details.appendChild(nachrichtAntwort(n));
+      li.appendChild(details);
+      kopf.onclick = () => { const offen = details.hidden; details.hidden = !offen; kopf.setAttribute('aria-expanded', String(offen)); };
+      return li;
+    }
+    function nachrichtAntwort(n) {
+      const form = el('form', null, 'kd-upload');
+      const status = document.createElement('select');
+      for (const [wert, text] of NACH_STATUS) status.appendChild(new Option(text, wert));
+      status.value = n.status || 'neu';
+      const datum = document.createElement('input'); datum.type = 'date';
+      const text = document.createElement('textarea'); text.rows = 2; text.maxLength = 900; text.value = n.reply || '';
+      const meldung = el('p', null, 'kd-upload-ok');
+      const sende = el('button', 'Antwort speichern', 'kd-dok-laden');
+      sende.type = 'submit';
+      const feld = (label, eingabe) => { const l = el('label', null, 'kd-rap-feld'); l.appendChild(el('span', label)); l.appendChild(eingabe); return l; };
+      form.append(feld('Status', status), feld('Termin (bei „terminiert“)', datum), feld('Antwort an den Monteur', text), sende, meldung);
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        if (status.value === 'terminiert' && !datum.value) { meldung.className = 'wp-fehler'; meldung.textContent = 'Für „terminiert“ bitte ein Datum angeben.'; return; }
+        sende.disabled = true;
+        meldung.className = 'kd-upload-ok'; meldung.textContent = 'Speichere …';
+        try {
+          const payload = { status: status.value, reply: text.value.trim() };
+          if (datum.value) payload.appointmentDate = datum.value;
+          await bzCall('POST', '/app/admin/requests/' + encodeURIComponent(n.id) + '/reply', payload);
+          if (aktuell()) await laden();
+        } catch (e) {
+          if (e && e.code === 'session_changed') return;
+          sende.disabled = false;
+          meldung.className = 'wp-fehler';
+          meldung.textContent = e && e.code === 'unchanged' ? 'Keine Änderung zum Speichern.' : 'Die Antwort konnte nicht gespeichert werden. Bitte erneut versuchen.';
+        }
+      };
+      return form;
+    }
+    await laden();
   }
 
   // Fotos der Baustelle aus den Stapeln (GET /app/admin/batches/fotos). Vorschau lädt die Bilder über die API (mit Anmeldung).
