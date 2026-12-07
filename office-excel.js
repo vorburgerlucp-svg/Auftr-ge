@@ -19,7 +19,7 @@
     kein_xlsx: 'Die Datei ist kein XLSX (nur Excel-Arbeitsmappen werden gelesen).',
     bibliothek_fehlt: 'Die Excel-Bibliothek ist nicht geladen. Bitte die Seite neu laden.',
     kein_blatt: 'Die Arbeitsmappe enthält kein Blatt.',
-    kein_wochenplan: 'Kein Wochenplan erkannt: Die Kopfzeile braucht mindestens zwei Datumsangaben (JJJJ-MM-TT oder TT.MM.JJJJ).',
+    kein_wochenplan: 'Kein Wochenplan erkannt: Die Kopfzeile braucht mindestens eine Datumsangabe (JJJJ-MM-TT oder TT.MM.JJJJ).',
     zu_viele_zeilen: 'Zu viele Einsatzzeilen (max. 2000).',
     kein_zeitraum: 'Kein gültiger Zeitraum in der Datei.',
     zeitraum_ungueltig: 'Der Zeitraum der Datei ist größer als 62 Tage.',
@@ -96,7 +96,7 @@
     const zus = el('div', null, 'au-leiste');
     const kacheln = [
       ['Neu, übernehmbar', g.neu.length],
-      ['Abweichend (nur Hinweis)', g.geaendert.length],
+      ['Abweichend (Zeit wird angepasst oder nur Hinweis)', g.geaendert.length],
       ['Unverändert', g.unveraendert.length],
       ['Nicht zuordenbar', g.nichtZuordenbar.length],
       ['Nicht übernommen', g.nichtUebernommen.length],
@@ -117,7 +117,7 @@
 
     box.append(el('h3', `Abweichungen – werden nicht automatisch geändert (${g.geaendert.length})`));
     box.append(g.geaendert.length ? tabelle(['Datum', 'Monteur', 'Baustelle', 'Auftrag', 'Hinweis', 'Grund'],
-      g.geaendert.map(z => ({ cells: [z.datum, namenVon(namen.monteure, z.monteurId), namenVon(namen.baustellen, z.bsId), z.auftrag || '—', GEAENDERT_TEXT[z.status] || z.status, z.grund || ''] })))
+      g.geaendert.map(z => ({ cells: [z.datum, namenVon(namen.monteure, z.monteurId), namenVon(namen.baustellen, z.bsId), z.auftrag || '—', GEAENDERT_TEXT[z.status] || z.status, (z.grund || '').replace(/\d{7,}/g, id => namenVon(namen.monteure, id))] })))
       : el('p', 'Keine Abweichungen.', 'notice'));
 
     box.append(el('h3', `Nicht eindeutig zuordenbar (${g.nichtZuordenbar.length})`));
@@ -139,10 +139,13 @@
 
     // Bestätigung und Übernahme
     const n = zustand.antwort.planChanges.length;
+    const neu = zustand.antwort.planChanges.filter(c => c.expected === null).length;
+    const zeitNeu = n - neu;
+    const beschr = `${neu} neue Einträge und ${zeitNeu} Zeitanpassungen`;
     const box2 = el('div', null, 'au-formular');
     const cb = el('input'); cb.type = 'checkbox'; cb.id = 'excel-bestaetigt';
-    const lab = el('label'); lab.append(cb, document.createTextNode(` Ich habe die Vorschau geprüft: ${n} neue Einträge werden angelegt, nichts wird gelöscht oder überschrieben.`));
-    const go = btn(n ? `Übernehmen (${n} neue Einträge)` : 'Nichts zu übernehmen', () => uebernehmen(), 'wp-btn au-primaer');
+    const lab = el('label'); lab.append(cb, document.createTextNode(` Ich habe die Vorschau geprüft: ${beschr} werden übernommen. Nichts wird gelöscht; geänderte Einträge werden nur mit ihrem geprüften Vorzustand geschrieben.`));
+    const go = btn(n ? `Übernehmen (${beschr})` : 'Nichts zu übernehmen', () => uebernehmen(), 'wp-btn au-primaer');
     go.disabled = !n;
     cb.onchange = () => { go.disabled = !(n && cb.checked) || zustand.laeuft; };
     box2.append(lab, go);

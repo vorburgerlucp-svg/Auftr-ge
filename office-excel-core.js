@@ -36,7 +36,7 @@
       const r = rows[i] || [];
       const dt = [];
       r.forEach((c, j) => { const d = istDatum(c); if (d) dt.push([j, d]); });
-      if (dt.length >= 2) { kopf = i; spalten = dt; break; }
+      if (dt.length >= 1) { kopf = i; spalten = dt; break; }
     }
     if (kopf < 0) return { ok: false, fehler: 'kein_wochenplan' };
     const nameSpalte = Math.min(...spalten.map(([j]) => j)) > 0 ? 0 : -1;
