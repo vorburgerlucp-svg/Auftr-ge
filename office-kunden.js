@@ -637,7 +637,7 @@
       if (!aktuell()) return;
       const namen = new Map((plan.employees || []).map(e => [String(e.id), e.name || String(e.id)]));
       const eins = (plan.entries || []).filter(x => x.entry && String(x.entry.bsId) === String(b.id))
-        .map(x => ({ datum: x.date, maId: x.entry.maId != null ? String(x.entry.maId) : null, start: x.entry.startzeit || null, ende: x.entry.endzeit || null, fzId: x.entry.fahrzeugId != null ? String(x.entry.fahrzeugId) : null, fzName: x.entry.fahrzeugName || null }))
+        .map(x => ({ key: x.key, entry: x.entry, datum: x.date, maId: x.entry.maId != null ? String(x.entry.maId) : null, start: x.entry.startzeit || null, ende: x.entry.endzeit || null, fzId: x.entry.fahrzeugId != null ? String(x.entry.fahrzeugId) : null, fzName: x.entry.fahrzeugName || null }))
         .sort((x, y) => String(x.datum).localeCompare(String(y.datum)));
       inhalt.textContent = '';
       inhalt.className = '';
@@ -662,12 +662,7 @@
       inhalt.appendChild(block('Monteure', monteure));
       inhalt.appendChild(block('Fahrzeuge', fahrzeuge));
       const ul = el('ul', null, 'kd-rapporte');
-      for (const e of eins.slice(0, 40)) {
-        const zeit = e.start && e.ende ? e.start + ' – ' + e.ende : null;
-        const wer = (e.maId && (namen.get(e.maId) || 'Mitarbeiter ' + e.maId)) || 'Monteur nicht zugeordnet';
-        const fz = e.fzName || (e.fzId ? 'Fahrzeug ' + e.fzId : 'kein Fahrzeug');
-        ul.appendChild(el('li', rapDatum(e.datum) + ' · ' + wer + (zeit ? ' · ' + zeit : '') + ' · ' + fz, 'kd-meta'));
-      }
+      for (const e of eins.slice(0, 40)) ul.appendChild(einsatzZeile(e, plan, b, inhalt));
       inhalt.appendChild(el('h5', 'Einsätze'));
       inhalt.appendChild(ul);
       if (eins.length > 40) inhalt.appendChild(el('p', 'Die ersten 40 von ' + eins.length + ' Einsätzen werden angezeigt.', 'kd-meta'));
@@ -676,6 +671,49 @@
       inhalt.className = 'wp-fehler';
       inhalt.textContent = 'Einsätze konnten nicht geladen werden. Bitte erneut versuchen.';
     }
+  }
+
+  // Einsatz bearbeiten: Fahrzeug setzen oder entfernen (action update) und Monteur umbuchen (action move, gleicher Tag).
+  // Schreibweg ist der bestehende Planungs-Editor POST /app/admin/planning/edit mit Versionsprüfung über expectedEntry.
+  function einsatzZeile(e, plan, b, inhalt) {
+    const li = el('li', null, 'kd-einsatz');
+    const zeit = e.start && e.ende ? e.start + ' – ' + e.ende : null;
+    li.appendChild(el('span', rapDatum(e.datum) + ' · ' + (e.maId ? (plan.employees || []).find(m => String(m.id) === e.maId)?.name || 'Mitarbeiter ' + e.maId : 'Monteur nicht zugeordnet') + (zeit ? ' · ' + zeit : ''), 'kd-meta'));
+    const form = el('form', null, 'kd-einsatz-form');
+    const fz = document.createElement('select');
+    fz.append(new Option('kein Fahrzeug', ''));
+    for (const f of plan.fahrzeuge || []) fz.append(new Option(f.name, f.id));
+    fz.value = e.fzId || '';
+    const mo = document.createElement('select');
+    for (const m of plan.employees || []) mo.append(new Option(m.name || m.id, m.id));
+    mo.value = e.maId || '';
+    const knopf = el('button', 'Speichern', 'wp-btn');
+    knopf.type = 'submit';
+    const meldung = el('span', null, 'kd-meta');
+    form.append(feld('Fahrzeug', fz), feld('Monteur', mo), knopf, meldung);
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const aenderungen = [];
+      const fzWert = fz.value || null;
+      if (fzWert !== (e.fzId || null)) aenderungen.push({ action: 'update', fahrzeugId: fzWert });
+      if (mo.value && mo.value !== (e.maId || '')) aenderungen.push({ action: 'move', targetEmployeeId: mo.value, targetDate: e.datum });
+      if (!aenderungen.length) { meldung.textContent = 'Keine Änderung.'; return; }
+      if (aenderungen.length > 1) { meldung.className = 'wp-fehler'; meldung.textContent = 'Fahrzeug und Monteur bitte in zwei Schritten speichern.'; return; }
+      knopf.disabled = true;
+      try {
+        const rid = 'req-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join('');
+        await bzCall('POST', '/app/admin/planning/edit', { requestId: rid, confirmation: true, date: e.datum, key: e.key, expectedEntry: e.entry, ...aenderungen[0] });
+        meldung.textContent = 'Gespeichert.';
+        await kdEinsaetzeLaden(b, inhalt);
+      } catch (err) {
+        if (err && err.code === 'session_changed') return;
+        knopf.disabled = false;
+        meldung.className = 'wp-fehler';
+        meldung.textContent = err && err.code === 'vehicle_occupied' ? 'Das Fahrzeug ist an diesem Tag bereits vergeben.' : err && err.code === 'destination_occupied' ? 'Der Monteur ist an diesem Tag bereits belegt.' : err && err.code === 'source_changed' ? 'Der Einsatz wurde inzwischen geändert. Bitte neu laden.' : 'Die Änderung konnte nicht gespeichert werden.';
+      }
+    };
+    li.appendChild(form);
+    return li;
   }
 
   // Fotos der Baustelle aus den Stapeln (GET /app/admin/batches/fotos). Vorschau lädt die Bilder über die API (mit Anmeldung).
