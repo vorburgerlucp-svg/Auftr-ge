@@ -1246,7 +1246,7 @@
     </div>
 
     <div style="margin-top:20px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap">
-      <button class="btn btn-danger btn-sm" id="ma-delete-btn" onclick="deleteMa()" style="margin-right:auto;display:none">🗑 Löschen</button>
+      <button class="btn btn-danger btn-sm" id="ma-delete-btn" onclick="deleteMa()" title="Mitarbeiter wird deaktiviert, nicht gelöscht (Historie bleibt erhalten)" style="margin-right:auto;display:none">⏸ Deaktivieren</button>
       <button class="btn btn-secondary btn-sm" id="ma-reaktivieren-btn" onclick="reaktiviereMa()" style="display:none">↩️ Wieder anmelden</button>
       <button class="btn btn-danger btn-sm" id="ma-abmelden-btn" onclick="openAbmeldeForm()" style="display:none">🔴 Abmelden</button>
       <button class="btn btn-secondary btn-sm" id="ma-auswertung-btn" onclick="showMaAuswertung()" style="display:none">📊 Auswertung</button>
@@ -6868,27 +6868,19 @@ function showMaAuswertung() {
   modal.innerHTML = html;
 }
 
+// B-DATA-1 / Mitarbeiterlöschung: Ein Mitarbeiter mit Planungs- oder Einsatzbezug wird nicht gelöscht
+// (historische Daten bleiben erhalten). Stattdessen wird er deaktiviert. Der Server lehnt Löschungen ohnehin ab.
 function deleteMa() {
   const id = maIdValue(document.getElementById('ma-modal-id').value);
-  if (!confirm('Mitarbeiter löschen?')) return;
-  state.mitarbeiter = state.mitarbeiter.filter(m => m.id !== id);
-
-  // Fahrzeug-Zuordnung lösen, falls dieser Mitarbeiter fest einem Fahrzeug zugewiesen war
-  (state.fahrzeuge||[]).forEach(f => {
-    if (f.monteurId === id) { f.monteurId = null; f.monteur = ''; }
+  const ma = (state.mitarbeiter || []).find(m => m.id === id);
+  if (!ma) return toast('Nicht gefunden', 'Mitarbeiter ist nicht vorhanden', '⚠️');
+  if (!confirm('Mitarbeiter wird NICHT gelöscht, sondern deaktiviert. Planungs-, Einsatz- und Fahrzeugbezüge bleiben erhalten. Deaktivieren?')) return;
+  ma.active = false;
+  save({ verify: true }).then(r => {
+    if (r && r.ok) toast('Deaktiviert', 'Mitarbeiter ist deaktiviert, Historie bleibt erhalten', '✅');
+    else toast('Nicht gespeichert', (r && (r.error?.message || r.grund)) || 'Deaktivierung fehlgeschlagen – bitte neu laden', '⚠️');
   });
-
-  // Alle Wochenplan-Einträge dieses Mitarbeiters entfernen (Status + Zuweisungen, über alle Tage)
-  Object.keys(state.plan||{}).forEach(ds => {
-    const tag = state.plan[ds];
-    if (!tag) return;
-    delete tag['ma' + id + '_' + ds];
-    delete tag['status_ma' + id];
-    Object.keys(tag).forEach(k => { if (tag[k] && tag[k].maId === id) delete tag[k]; });
-  });
-
-  save(); closeMaModal(); renderMitarbeiterPage();
-  toast('Gelöscht', 'Mitarbeiter, Fahrzeug-Zuordnung und Wochenplan-Einträge entfernt', '🗑');
+  closeMaModal(); renderMitarbeiterPage();
 }
 
 // ── WERKZEUG IM FAHRZEUG-MODAL ─────────────────────────

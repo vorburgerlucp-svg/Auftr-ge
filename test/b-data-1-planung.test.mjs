@@ -138,3 +138,21 @@ test('Versionskonflikt beim Bestand: begrenzt auf drei Versuche, Planung nicht e
   assert.equal(versuche, 3);
   assert.equal(applies.length, 0, 'Planung darf bei Bestandskonflikt nicht wiederholt werden');
 });
+
+test('Mitarbeiter mit Planbezug wird nicht gelöscht, sondern deaktiviert (Historie bleibt)', async () => {
+  const { ctx } = baue({ state: { _ts: 5, todos: [], mitarbeiter: [{ id: 7, vorname: 'A', active: true }], plan: { '2026-11-30': { ma7_2026: { maId: 7, bsId: 'X' } } } }, syncBase: { _ts: 5, todos: [], plan: {} }, apply: () => ({ results: [], planTage: {} }), bestand: () => okStand });
+  const deleteQuelle = funktion('deleteMa');
+  const saves = [];
+  const ctx2 = vm.createContext({
+    console, state: ctx.state, maIdValue: v => Number(v), confirm: () => true, toast: () => {},
+    closeMaModal() {}, renderMitarbeiterPage() {},
+    document: { getElementById: () => ({ value: '7' }) },
+    save: opts => { saves.push(opts); return Promise.resolve({ ok: true }); },
+  });
+  vm.runInContext(deleteQuelle, ctx2);
+  ctx2.deleteMa();
+  assert.equal(ctx2.state.mitarbeiter.length, 1, 'Mitarbeiter bleibt vorhanden');
+  assert.equal(ctx2.state.mitarbeiter[0].active, false);
+  assert.deepEqual(ctx2.state.plan['2026-11-30'].ma7_2026, { maId: 7, bsId: 'X' }, 'Planeinträge bleiben erhalten');
+  assert.equal(saves.length, 1);
+});
