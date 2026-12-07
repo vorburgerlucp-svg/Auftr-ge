@@ -98,3 +98,9 @@ test('Backend-Fehlercodes werden deutsch und verständlich übersetzt', () => {
   assert.match(kundenFehlerText('zeitraum_ungueltig'), /Bis-Datum/);
   assert.equal(kundenFehlerText('unbekannt_xyz'), 'Speichern fehlgeschlagen. Bitte erneut versuchen.');
 });
+
+test('Versionskonflikt erhält eine verständliche Meldung mit Handlungsanweisung', () => {
+  const m = kundenFehlerText('version_konflikt');
+  assert.match(m, /inzwischen von einer anderen Person geändert/);
+  assert.match(m, /erneut öffnen/);
+});

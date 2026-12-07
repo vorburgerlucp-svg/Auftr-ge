@@ -84,6 +84,7 @@
       monteure_ungueltig: 'Monteurbedarf muss eine ganze Zahl von 0 bis 50 sein.',
       speichern_nicht_bestaetigt: 'Speichern konnte nicht bestätigt werden. Bitte Ansicht neu laden und prüfen.',
       forbidden: 'Keine Berechtigung für diese Aktion.',
+      version_konflikt: 'Der Auftrag wurde inzwischen von einer anderen Person geändert. Bitte abbrechen und den Auftrag erneut öffnen, damit Ihre Eingabe gegen den aktuellen Stand geprüft wird.',
     };
     return map[code] || 'Speichern fehlgeschlagen. Bitte erneut versuchen.';
   }
@@ -286,6 +287,7 @@
       const fehlt = kundenPflichtFehlt(werte, neu).filter(f => !String(werte[f] || '').trim());
       if (fehlt.length) { meldung.textContent = 'Bitte Pflichtfelder ausfüllen: ' + fehlt.join(', '); return; }
       if (!neu && !Object.keys(body).length) { meldung.textContent = 'Keine Änderung zum Speichern.'; return; }
+      if (!neu) body.expectedVersion = Number(original.version ?? 0);
       knopf.disabled = true;
       try {
         if (neu) await bzCall('POST', '/app/admin/kunden/baustelle', body);
