@@ -37,9 +37,35 @@ const current=(a,v)=>generation===v&&adapter()?.key===a.key;
 function error(e){if(root)root.append(node('p','Fehler: '+(global.MonteurApi?.messageFor(e)||e.message)));}
 function field(parent,label,type='text'){const l=node('label',label),i=node(type==='textarea'?'textarea':'input');if(type!=='textarea')i.type=type;l.append(i);parent.append(l);return i;}
 async function download(a,path,fileName){const v=generation;try{const blob=await a.download(path);if(!current(a,v))return;const url=URL.createObjectURL(blob),link=node('a');link.href=url;link.download=fileName||'Dokument';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){if(current(a,v))error(e);}}
+const FOTO_KATEGORIE={intern:'Nur Büro',baustelle:'Baustelle',persoenlich:'Persönlich'};
+// Fotos je zugeordneter Baustelle (Lesen, Vorschau, Original-Download). Nutzt die bestehenden Stapel-Endpunkte.
+async function showFotos(){
+ const a=adapter();if(!a||!enabled)return;const v=++generation;queue?.pause();root.hidden=false;root.replaceChildren(node('h2','Fotos'));
+ root.append(btn('Zurück',showInbox));const rows=node('div');root.append(rows);
+ try{const data=await a.get(a.prefix+'/batches/sites',{query:''});if(!current(a,v))return;
+  if(!data.sites.length){rows.append(node('p','Keine Baustelle zugeordnet.'));return;}
+  for(const s of data.sites)rows.append(btn(s.name+(s.orderNumber?' · '+s.orderNumber:''),()=>showSiteFotos(a,v,s)));
+ }catch(e){if(current(a,v))error(e);}
+}
+async function showSiteFotos(a,v,site){
+ if(!current(a,v))return;
+ root.replaceChildren(node('h2','Fotos · '+site.name));root.append(btn('Zurück',showFotos));const grid=node('div');root.append(grid);
+ try{const data=await a.get(a.prefix+'/batches/fotos',{siteId:String(site.id)});if(!current(a,v))return;
+  if(!data.fotos.length){grid.append(node('p','Keine Fotos für diese Baustelle.'));return;}
+  for(const f of data.fotos){
+   const card=node('div');card.style.margin='8px 0';
+   const info=node('p',(f.fileName||'Foto')+' · '+(FOTO_KATEGORIE[f.kategorie]||f.kategorie||'–')+(f.erfasstAm?' · '+new Date(f.erfasstAm).toLocaleDateString('de-CH'):''));
+   const img=node('img');img.alt=f.fileName||'Foto';img.style.maxWidth='100%';img.style.borderRadius='8px';
+   const path=a.prefix+'/batches/foto?'+new URLSearchParams({siteId:String(site.id),id:f.id,index:String(f.index)});
+   a.download(path).then(blob=>{if(current(a,v)){img.src=URL.createObjectURL(blob);}}).catch(()=>{img.replaceWith(node('p','Vorschau nicht verfügbar.'));});
+   card.append(info,img,btn('Original herunterladen',()=>download(a,path+'&'+new URLSearchParams({modus:'download'}),f.fileName)));
+   grid.append(card);
+  }
+ }catch(e){if(current(a,v))error(e);}
+}
 async function showInbox(){
  const a=adapter();if(!a||!enabled)return;const v=++generation;queue?.pause();root.hidden=false;root.replaceChildren(node('h2','Interne Nachrichten'));
- root.append(btn('Schliessen',()=>{generation++;root.hidden=true;}),btn('Neue Nachricht',compose),btn('Aktualisieren',showInbox));
+ root.append(btn('Schliessen',()=>{generation++;root.hidden=true;}),btn('Neue Nachricht',compose),btn('Fotos',showFotos),btn('Aktualisieren',showInbox));
  const filters=node('div');const query=field(filters,'Suche'),siteId=field(filters,'Baustellen-ID'),employeeId=field(filters,'Monteur-ID'),from=field(filters,'Von','date'),to=field(filters,'Bis','date');
  const folder=node('select');for(const [value,label] of [['','Posteingang'],['sent','Gesendet'],['unread','Ungelesen']]){const o=node('option',label);o.value=value;folder.append(o);}filters.append(folder);
  const type=node('select');for(const [value,label] of [['','Alle Typen'],['document_batch','Dokumentationen'],['internal_message','Nachrichten']]){const o=node('option',label);o.value=value;type.append(o);}filters.append(type);
