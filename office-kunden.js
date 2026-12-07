@@ -633,7 +633,7 @@
   async function kdEinsaetzeLaden(b, inhalt) {
     const aktuell = () => kdAuswahl === b.id && inhalt.isConnected;
     try {
-      const plan = await bzCall('GET', '/app/admin/planning?from=' + kdHeuteMinus(-7) + '&to=' + kdHeuteMinus(56));
+      const plan = await bzCall('GET', '/app/admin/planning?from=' + kdHeuteMinus(-7) + '&to=' + kdHeuteMinus(54));
       if (!aktuell()) return;
       const namen = new Map((plan.employees || []).map(e => [String(e.id), e.name || String(e.id)]));
       const eins = (plan.entries || []).filter(x => x.entry && String(x.entry.bsId) === String(b.id))
@@ -641,7 +641,7 @@
         .sort((x, y) => String(x.datum).localeCompare(String(y.datum)));
       inhalt.textContent = '';
       inhalt.className = '';
-      inhalt.appendChild(el('p', 'Zeitraum: 7 Tage zurück bis 8 Wochen voraus.', 'notice'));
+      inhalt.appendChild(el('p', 'Zeitraum: 7 Tage zurück bis 7 Wochen voraus.', 'notice'));
       if (!eins.length) { inhalt.appendChild(el('p', 'Keine Einsätze in diesem Zeitraum.', 'notice')); return; }
       const monteure = new Map();
       const fahrzeuge = new Map();
