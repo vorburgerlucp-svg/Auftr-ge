@@ -83,19 +83,18 @@ test('Gesamtanfrage fehlgeschlagen (z. B. client_veraltet): Planänderung bleibt
   assert.ok(store['lagertool_planung_warteschlange'], 'Warteschlange muss den Entwurf sichern');
 });
 
-test('fehlender plan-Schlüssel im Serverstand: lokale Planeinträge werden gesendet, nicht verworfen', async () => {
+test('Basis ohne plan-Feld (veralteter Tab, H2): nichts gesendet, ehrlicher Fehler statt Erfolg', async () => {
   const state = { _ts: 5, todos: [], plan: { '2026-11-30': { x: { maId: 'm1' } } } };
   const { ctx, applies, posts } = baue({
-    state, syncBase: { _ts: 5, todos: [] }, // kein plan-Feld: der Server hat noch keinen Einsatz
-    apply: body => ({ results: body.changes.map(() => ({ status: 'applied' })), planTage: { '2026-11-30': { x: { maId: 'm1' } } } }),
+    state, syncBase: { _ts: 5, todos: [] },
+    apply: () => ({ results: [], planTage: {} }),
     bestand: () => okStand,
   });
   const r = await ctx.officeBestandTransaktion(false);
-  assert.equal(r.ok, true);
-  assert.equal(applies.length, 1);
-  assert.equal(applies[0].changes.length, 1);
-  assert.equal(applies[0].changes[0].key, 'x');
-  assert.equal(posts.length, 1);
+  assert.equal(r.ok, false);
+  assert.equal(r.grund, 'planstand_unbekannt');
+  assert.equal(applies.length, 0, 'entfernte Einsätze dürfen nicht wiederhergestellt werden');
+  assert.equal(posts.length, 0);
 });
 
 test('ohne geladenen Planstand mit lokalen Planänderungen: ehrlicher Fehler statt Erfolg', async () => {

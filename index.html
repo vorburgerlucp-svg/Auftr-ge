@@ -2918,6 +2918,8 @@ async function officeWorkerLaden(generation) {
     for (const k of Object.keys(stand)) state[k] = syncKopie(stand[k]);
     state._ts = stand._ts || state._ts;
     syncBase = syncKopie(stand);
+    // Frisch geladener Serverstand ohne plan-Feld bedeutet: der Server hat keinen Einsatz. Das ist eine gültige Basis.
+    if (syncBase.plan === undefined) syncBase.plan = {};
     firebaseReady = true;
     markFirebaseSynced();
   } catch (e) {
@@ -3383,9 +3385,9 @@ let saveKette = Promise.resolve();
 // Begründungen des Planungsservers in Klartext (B-DATA-1: abgelehnte Einsätze werden dem Büro angezeigt).
 const PLAN_GRUND_TEXT = { exists_on_server: 'auf dem Server bereits belegt', deleted_on_server: 'auf dem Server bereits entfernt', changed_on_server: 'inzwischen von jemand anderem geändert', forbidden: 'keine Berechtigung', client_veraltet: 'Programmversion veraltet', network: 'Verbindung unterbrochen', nicht_gesendet: 'nicht gesendet' };
 async function planungSpeichernVorab() {
-  // Ohne geladenen Stand (syncBase fehlt) ist die Basis unbekannt: dann werden keine Planänderungen gesendet.
-  // Ein fehlender plan-Schlüssel im Serverstand bedeutet dagegen "kein Einsatz" und ist eine gültige Basis.
-  if (!syncBase) return { ok: true, angewendet: [], abgelehnt: [], ohneBasis: true };
+  // Ohne bekannten Planstand (Basis fehlt) werden keine Planänderungen gesendet: sonst gälte jeder Einsatz des
+  // veralteten Tabs als neue Änderung und würde einen entfernten Einsatz wiederherstellen (H2).
+  if (!syncBase || syncBase.plan === undefined) return { ok: true, angewendet: [], abgelehnt: [], ohneBasis: true };
   if (!state.plan) state.plan = {};
   const basis = syncBase.plan || {};
   const diff = planDifferenz(basis, state.plan || {});
