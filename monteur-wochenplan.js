@@ -56,6 +56,7 @@ function wpTagModell(plan, maId, ds, baustellen) {
     farbe: wpFarbe(e.bsId, e.farbeHex || (bs && bs.farbeHex)),
     bsId: bs ? bs.id : null,
     startzeit: e.startzeit || (bs && bs.startzeit) || '',
+    provisorisch: e.provisorisch === true,
     kollegen,
     adresse: String(e.adresse || (bs && bs.adresse) || ''),
     abfahrt: String(e.abfahrt || ''),
@@ -91,7 +92,7 @@ function wpRasterHtml(reihen, maId, plan, baustellen, auswahlDs) {
       const icon = m.typ === 'abwesenheit' ? '🌴' : '';
       const balken = m.farbe ? `<span class="wp-bar" style="background:${m.farbe}"></span>` : '<span class="wp-bar"></span>';
       const tagTitel = `${kopf[i]} ${String(t.d.getDate()).padStart(2, '0')}.${String(t.d.getMonth() + 1).padStart(2, '0')}`;
-      return `<button type="button" class="${klassen.join(' ')}" aria-label="${escapeHtml(tagTitel)}: ${escapeHtml(m.titel)}" onclick="wpTagDetail('${t.ds}')">
+      return `<button type="button" class="${klassen.join(' ')}" aria-label="${escapeHtml(tagTitel)}: ${escapeHtml(m.titel)}${m.provisorisch ? ' (provisorisch)' : ''}" onclick="wpTagDetail('${t.ds}')">
         <span class="wp-cell-kopf">${kopf[i]}<br>${String(t.d.getDate()).padStart(2, '0')}.</span>
         <span class="wp-cell-icon">${icon}</span>${balken}
       </button>`;

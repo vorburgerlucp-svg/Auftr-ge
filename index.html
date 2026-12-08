@@ -7820,13 +7820,15 @@ function renderWochenplan() {
             const bsInfoLink = bs ? '<span title="Baustelle: '+bsKwEsc(bs.name)+' – Infos öffnen" onclick="event.stopPropagation();showBsModal('+maIdAttr(bs.id)+')" style="cursor:pointer;opacity:.8;font-size:10px;margin-right:3px">ℹ️</span>' : '';
             const zeitTxt = e.startzeit ? (e.startzeit+(e.endzeit?'–'+e.endzeit:'')) : '';
             const zeitHtml = zeitTxt ? '<span style="opacity:.7;font-size:10px"> ⏱'+zeitTxt+'</span>' : '';
+            // Über LagerTool angelegt (z. B. MCP), noch nicht durch Excel bestätigt: sichtbar gekennzeichnet.
+            const provHtml = e.provisorisch ? '<span title="Provisorisch: über LagerTool angelegt, noch nicht durch Excel bestätigt" style="display:block;font-size:10px;opacity:.9;font-weight:700">Provisorisch</span>' : '';
             const fzgHtml = e.fahrzeugName ? '<span style="opacity:.7;font-size:10px"> 🚐'+e.fahrzeugName+'</span>' : '';
             const terminHtml = e.terminAbweichung ? '<span title="'+bsKwEsc(excelTerminText(e.terminAbweichung, bs))+'" style="display:block;font-size:12px;color:#ff8a80" aria-label="Termin weicht vom Auftrag ab">⚠</span>' : '';
             return '<div class="wp-cell" draggable="true" '
               +'data-key="'+key+'" data-ds="'+ds+'" data-ma="'+m.id+'" data-bs="'+(e.bsId||0)+'" '
               +'style="--wp-color:'+bsHex+';background:'+bsHex+';color:'+bsText+';font-size:11px;position:relative;min-height:26px;cursor:grab'+(e.terminAbweichung?';border:1px solid #e8574b':'')+'" '
               +'onclick="wpMaCellClick('+maIdAttr(m.id)+',\''+ds+'\',\''+key+'\')">'
-              +bsInfoLink+label+zeitHtml+fzgHtml+terminHtml+(e.notiz?'<span title="'+bsKwEsc(e.notiz)+'" aria-label="Notiz vorhanden" class="wp-cell-meta">≡</span>':'')+hotelIcon
+              +bsInfoLink+label+provHtml+zeitHtml+fzgHtml+terminHtml+(e.notiz?'<span title="'+bsKwEsc(e.notiz)+'" aria-label="Notiz vorhanden" class="wp-cell-meta">≡</span>':'')+hotelIcon
               +(e.excelAbweichung?'<span title="Excel-Zelle ist leer – Einsatz prüfen" style="position:absolute;bottom:1px;right:3px;font-size:10px">⚠</span>':'')
               +'</div>';
           }).join('');

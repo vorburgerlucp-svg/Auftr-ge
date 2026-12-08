@@ -1673,6 +1673,7 @@ function wpDetailHtml(ds, ma) {
   let zeilen = '';
   if (m.typ === 'baustelle') {
     zeilen += '<div class="wp-detail-titel"><span class="wp-legende-chip" style="background:' + m.farbe + '"></span>' + escapeHtml(m.titel) + '</div>';
+    if (m.provisorisch) zeilen += '<div class="wp-detail-zeile"><b>Provisorisch</b> – über LagerTool angelegt, noch nicht durch Excel bestätigt</div>';
     if (m.startzeit) zeilen += '<div class="wp-detail-zeile">Beginn ab ' + escapeHtml(m.startzeit) + '</div>';
     if (m.abfahrt) zeilen += '<div class="wp-detail-zeile">🚐 Abfahrt ' + escapeHtml(m.abfahrt) + '</div>';
     if (m.adresse) zeilen += '<div class="wp-detail-zeile">📍 <a href="https://www.google.com/maps/search/?api=1&amp;query=' + encodeURIComponent(m.adresse) + '" target="_blank" rel="noopener">' + escapeHtml(m.adresse) + '</a></div>';
