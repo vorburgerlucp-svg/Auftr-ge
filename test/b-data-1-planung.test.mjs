@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
-const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+// CRLF-tolerant: auf Windows (core.autocrlf) hat die Arbeitskopie CRLF, die Extraktion sucht mit \n.
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const start = html.indexOf('// Begründungen des Planungsservers');
 const end = html.indexOf('\nfunction save(opts) {', start);
 // Hilfsfunktionen des Planungswegs stehen im Dokument nach save(): gezielt herauslösen.
