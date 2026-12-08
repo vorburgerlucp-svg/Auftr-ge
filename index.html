@@ -2917,9 +2917,24 @@ async function officeWorkerLaden(generation) {
     if (generation !== bzGeneration || !bzSession) return;
     const stand = res && res.stand;
     if (!stand || typeof stand !== 'object') throw new Error('kein_stand');
-    for (const k of Object.keys(stand)) state[k] = syncKopie(stand[k]);
-    state._ts = stand._ts || state._ts;
-    syncBase = syncKopie(stand);
+    // Ungespeicherte lokale Änderungen bleiben bei einem Abruf erhalten (kein stilles Überschreiben).
+    // Ein Schlüssel gilt als geändert, wenn er vom zuletzt übernommenen Stand (syncBase) abweicht. Solche Schlüssel
+    // bleiben lokal, und die Versionsmarke bleibt alt: das nächste Speichern erkennt den Serverstand und führt
+    // den 3-Wege-Merge aus (gleiche Stelle = Serverwert, mit Hinweis).
+    const geaendert = new Set();
+    if (syncBase) {
+      for (const k of Object.keys(stand)) {
+        if (k === 'plan' || k === 'planAenderungen' || k === '_ts') continue;
+        if (JSON.stringify(syncKopie(state[k] ?? null)) !== JSON.stringify(syncBase[k] ?? null)) geaendert.add(k);
+      }
+    }
+    for (const k of Object.keys(stand)) { if (!geaendert.has(k)) state[k] = syncKopie(stand[k]); }
+    if (!geaendert.size) {
+      state._ts = stand._ts || state._ts;
+      syncBase = syncKopie(stand);
+    } else {
+      for (const k of Object.keys(stand)) { if (!geaendert.has(k)) syncBase[k] = syncKopie(stand[k]); }
+    }
     // Frisch geladener Serverstand ohne plan-Feld bedeutet: der Server hat keinen Einsatz. Das ist eine gültige Basis.
     if (syncBase.plan === undefined) syncBase.plan = {};
     firebaseReady = true;
