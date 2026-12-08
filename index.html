@@ -5469,17 +5469,21 @@ function switchBestTab(tab) {
   updateOffenCount();
 }
 
-// Materialanfragen der Monteure (Status "angefragt"). Freigabe löst die Bestellmail aus, Ablehnung nicht.
-// Quelle: GET /app/office/bestellanfragen (Büro-Sitzung). Nach jeder Aktion wird die Liste neu geladen.
+// Materialanfragen der Monteure (Status "angefragt") und Klärung unklarer Bestellmails.
+// Quelle: GET /app/office/bestellanfragen (Büro-Sitzung) liefert anfragen und klaerung. Nach jeder Aktion wird neu geladen.
+const bestellAktionLaeuft = new Set();
 async function renderBestellAnfragen() {
   const box = document.getElementById('best-anfragen-liste');
   if (!box) return;
   if (!bzSession) { box.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Bitte im Büro anmelden, um Materialanfragen zu sehen.' })); return; }
-  let anfragen;
-  try { anfragen = (await bzCall('GET', '/app/office/bestellanfragen')).anfragen || []; }
-  catch (e) { box.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Materialanfragen konnten nicht geladen werden.' })); return; }
+  let anfragen, klaerung;
+  try {
+    const r = await bzCall('GET', '/app/office/bestellanfragen');
+    anfragen = r.anfragen || []; klaerung = r.klaerung || [];
+  } catch (e) { box.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Materialanfragen konnten nicht geladen werden.' })); return; }
   box.replaceChildren();
-  if (!anfragen.length) { box.append(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Keine offenen Materialanfragen' })); return; }
+  if (!anfragen.length && !klaerung.length) { box.append(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Keine offenen Materialanfragen' })); return; }
+  for (const a of klaerung) box.append(klaerungKarte(a));
   for (const a of anfragen) {
     const karte = document.createElement('div');
     karte.className = 'card';
@@ -5507,6 +5511,84 @@ async function renderBestellAnfragen() {
     box.append(karte);
   }
 }
+
+// Eine Bestellung mit ungeklärtem oder fehlgeschlagenem Mailversand. Keine Wiederholung ohne Klärung.
+function klaerungKarte(a) {
+  const karte = document.createElement('div');
+  karte.className = 'card';
+  karte.style.cssText = 'margin-bottom:8px;border-left:4px solid var(--amber, #d97706)';
+  const unklar = a.mail && (a.mail.status === 'unklar' || a.mail.status === 'sending');
+  const titel = document.createElement('strong');
+  titel.textContent = (unklar ? 'Versand ungeklärt' : 'Mail nicht versendet') + ' · ' + (a.monteurName || 'Monteur') + (a.siteName ? ' · ' + a.siteName : '');
+  const hinweis = document.createElement('div');
+  hinweis.className = 'muted';
+  hinweis.textContent = unklar
+    ? 'Die Bestellmail konnte nicht eindeutig bestätigt werden. Sie wurde möglicherweise bereits versendet. Eine automatische oder manuelle Wiederholung ist gesperrt, bis das Büro den Versand geklärt hat.'
+    : 'Die Bestellmail wurde als nicht versendet markiert. Ein erneuter Versand ist möglich.';
+  const details = document.createElement('div');
+  details.className = 'muted';
+  details.style.fontSize = '12px';
+  const letzter = a.mail && (a.mail.unklarSeit || a.mail.at);
+  details.textContent = 'Versandversuche: ' + ((a.mail && a.mail.attempts) || 0) + (letzter ? ' · letzter Stand: ' + new Date(letzter).toLocaleString('de-CH') : '') + (a.mail && a.mail.lastError ? ' · Grund: ' + a.mail.lastError : '');
+  const verlauf = document.createElement('ul');
+  verlauf.className = 'muted';
+  verlauf.style.cssText = 'font-size:12px;margin:6px 0 0 16px';
+  for (const h of (a.verlauf || []).slice(-5)) {
+    const li = document.createElement('li');
+    li.textContent = new Date(h.at).toLocaleString('de-CH') + ' · ' + h.action + (h.grund ? ' (' + h.grund + ')' : '') + (h.nach ? ' → ' + h.nach : '');
+    verlauf.append(li);
+  }
+  const aktionen = document.createElement('div');
+  aktionen.style.cssText = 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
+  const sperre = () => bestellAktionLaeuft.has(a.id);
+  if (unklar) {
+    const ok = Object.assign(document.createElement('button'), { className: 'btn btn-primary btn-sm', type: 'button', textContent: 'Versand bestätigt' });
+    ok.onclick = () => {
+      if (sperre()) return;
+      const anbieterId = (prompt('Optional: Nachweis des Versands, z. B. Posteingang oder Anbieter-ID (max. 200 Zeichen):') || '').trim();
+      if (!confirm('Bestätigen Sie, dass die Mail tatsächlich versendet wurde? Die Bestellung wird danach als bestellt markiert.')) return;
+      bestellungKlaeren(a.id, 'bestaetigt', anbieterId);
+    };
+    const nein = Object.assign(document.createElement('button'), { className: 'btn btn-sm', type: 'button', textContent: 'Nicht versendet' });
+    nein.onclick = () => {
+      if (sperre()) return;
+      if (!confirm('Bestätigen Sie, dass die Mail sicher NICHT versendet wurde? Danach ist ein erneuter Versand möglich.')) return;
+      bestellungKlaeren(a.id, 'nicht_versendet');
+    };
+    aktionen.append(ok, nein);
+  } else {
+    const neu = Object.assign(document.createElement('button'), { className: 'btn btn-primary btn-sm', type: 'button', textContent: 'Erneut versenden' });
+    neu.onclick = () => {
+      if (sperre()) return;
+      if (confirm('Bestellmail jetzt erneut versenden?')) bestellungBuero(a.id, 'freigeben');
+    };
+    aktionen.append(neu);
+  }
+  karte.append(titel, hinweis, details);
+  if (verlauf.children.length) karte.append(verlauf);
+  karte.append(aktionen);
+  return karte;
+}
+
+async function bestellungKlaeren(id, ergebnis, anbieterId) {
+  if (bestellAktionLaeuft.has(id)) return;
+  bestellAktionLaeuft.add(id);
+  try {
+    const body = { ergebnis, bestaetigt: true };
+    if (anbieterId) body.anbieterId = anbieterId;
+    await bzCall('POST', '/app/office/bestellung/' + encodeURIComponent(id) + '/versand-klaeren', body);
+    toast('Geklärt', ergebnis === 'bestaetigt' ? 'Der Versand wurde bestätigt.' : 'Die Mail ist als nicht versendet markiert.', '✅');
+  } catch (e) {
+    const grund = e && e.code === 'konflikt' ? 'Die Bestellung wurde inzwischen geändert. Bitte neu laden.'
+      : e && e.code === 'nicht_unklar' ? 'Der Versand ist bereits geklärt. Bitte neu laden.'
+      : 'Die Klärung wurde nicht bestätigt. Nichts wurde gespeichert.';
+    toast('Nicht gespeichert', grund, '⚠️');
+  } finally {
+    bestellAktionLaeuft.delete(id);
+  }
+  renderBestellAnfragen();
+}
+
 async function bestellungBuero(id, aktion, grund) {
   try {
     await bzCall('POST', '/app/office/bestellung/' + encodeURIComponent(id) + '/' + aktion, aktion === 'ablehnen' ? { grund } : {});
