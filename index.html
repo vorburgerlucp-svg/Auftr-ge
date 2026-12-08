@@ -850,7 +850,7 @@
   </div>
 
   <!-- TAB: OFFEN -->
-  <div id="best-tab-offen" style="display:none"><div id="orders-offen-list"></div></div>
+  <div id="best-tab-offen" style="display:none"><div id="best-anfragen-liste"></div><div id="orders-offen-list"></div></div>
 
   <!-- TAB: GELIEFERT -->
   <div id="best-tab-geliefert" style="display:none"><div id="orders-geliefert-list"></div></div>
@@ -5465,10 +5465,58 @@ function switchBestTab(tab) {
   document.querySelectorAll('#page-bestellung > .tabs .nav-btn').forEach((btn, i) => {
     btn.classList.toggle('active', btn.textContent.toLowerCase().includes(tab === 'jahresbericht' ? 'jahres' : tab === 'bestellen' ? 'bestell' : tab));
   });
-  if (tab === 'offen') renderOrderList('offen');
+  if (tab === 'offen') { renderOrderList('offen'); renderBestellAnfragen(); }
   if (tab === 'geliefert') renderOrderList('geliefert');
   if (tab === 'jahresbericht') { renderJahresberichtDropdowns(); renderJahresbericht(); }
   updateOffenCount();
+}
+
+// Materialanfragen der Monteure (Status "angefragt"). Freigabe löst die Bestellmail aus, Ablehnung nicht.
+// Quelle: GET /app/office/bestellanfragen (Büro-Sitzung). Nach jeder Aktion wird die Liste neu geladen.
+async function renderBestellAnfragen() {
+  const box = document.getElementById('best-anfragen-liste');
+  if (!box) return;
+  if (!bzSession) { box.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Bitte im Büro anmelden, um Materialanfragen zu sehen.' })); return; }
+  let anfragen;
+  try { anfragen = (await bzCall('GET', '/app/office/bestellanfragen')).anfragen || []; }
+  catch (e) { box.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Materialanfragen konnten nicht geladen werden.' })); return; }
+  box.replaceChildren();
+  if (!anfragen.length) { box.append(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Keine offenen Materialanfragen' })); return; }
+  for (const a of anfragen) {
+    const karte = document.createElement('div');
+    karte.className = 'card';
+    karte.style.marginBottom = '8px';
+    const titel = document.createElement('strong');
+    titel.textContent = 'Materialanfrage · ' + (a.monteurName || 'Monteur') + (a.siteName ? ' · ' + a.siteName : '');
+    const zeilen = document.createElement('div');
+    zeilen.className = 'muted';
+    zeilen.textContent = (a.items || []).map(i => (i.menge ?? i.anzahl ?? '') + '× ' + (i.name || i.artikelId || '')).join(', ');
+    const bemerkung = a.bemerkung ? Object.assign(document.createElement('div'), { className: 'muted', textContent: 'Bemerkung: ' + a.bemerkung }) : null;
+    const aktionen = document.createElement('div');
+    aktionen.style.cssText = 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
+    const frei = Object.assign(document.createElement('button'), { className: 'btn btn-primary btn-sm', type: 'button', textContent: 'Freigeben' });
+    frei.onclick = () => { if (confirm('Anfrage freigeben? Die Bestellmail wird danach einmal versendet.')) bestellungBuero(a.id, 'freigeben'); };
+    const ab = Object.assign(document.createElement('button'), { className: 'btn btn-sm', type: 'button', textContent: 'Ablehnen' });
+    ab.onclick = () => {
+      const grund = (prompt('Begründung für die Ablehnung (Pflicht, mindestens 3 Zeichen):') || '').trim();
+      if (grund.length < 3) { toast('Nicht abgelehnt', 'Bitte eine Begründung mit mindestens 3 Zeichen angeben.', '⚠️'); return; }
+      bestellungBuero(a.id, 'ablehnen', grund);
+    };
+    aktionen.append(frei, ab);
+    karte.append(titel, zeilen);
+    if (bemerkung) karte.append(bemerkung);
+    karte.append(aktionen);
+    box.append(karte);
+  }
+}
+async function bestellungBuero(id, aktion, grund) {
+  try {
+    await bzCall('POST', '/app/office/bestellung/' + encodeURIComponent(id) + '/' + aktion, aktion === 'ablehnen' ? { grund } : {});
+    toast(aktion === 'freigeben' ? 'Freigegeben' : 'Abgelehnt', aktion === 'freigeben' ? 'Die Bestellung wurde freigegeben.' : 'Die Anfrage wurde abgelehnt.', '✅');
+  } catch (e) {
+    toast('Nicht gespeichert', (e && e.code === 'konflikt') ? 'Die Anfrage wurde inzwischen geändert. Bitte neu laden.' : 'Die Aktion wurde nicht bestätigt. Nichts wurde gespeichert.', '⚠️');
+  }
+  renderBestellAnfragen();
 }
 
 function updateOffenCount() {
