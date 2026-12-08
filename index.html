@@ -3467,6 +3467,12 @@ async function officeBestandTransaktion(doVerify) {
       const m = syncMergeStand(bereinige(syncBase), lokal, remote);
       konflikte = (m && m.konflikte) || [];
       lokal = bereinige(m && m.merged ? m.merged : lokal);
+      // Lagerbestände ändern sich nur über die Buchung (Server lehnt andere Werte mit bestand_nur_ueber_buchung ab).
+      // Nach dem Merge gilt daher immer der Serverbestand.
+      if (Array.isArray(lokal.artikel) && Array.isArray(remote.artikel)) {
+        const rb = new Map(remote.artikel.map(a => [String(a.id), a.bestand]));
+        lokal.artikel = lokal.artikel.map(a => (rb.has(String(a.id)) ? { ...a, bestand: rb.get(String(a.id)) } : a));
+      }
       base = remoteTs;
       gemerged = true;
     }
