@@ -712,9 +712,7 @@
       <button type="button" class="btn btn-sm btn-secondary" id="schl-f-ausgegeben" onclick="setSchlFilter('ausgegeben')">Ausgegeben</button>
       <button type="button" class="btn btn-sm btn-secondary" id="schl-f-zurückgegeben" onclick="setSchlFilter('zurückgegeben')">Zurückgegeben</button>
       <button type="button" class="btn btn-sm btn-secondary" id="schl-f-ungeklärt" onclick="setSchlFilter('ungeklärt')">Ungeklärt</button>
-      <button type="button" class="btn btn-sm btn-secondary" id="schl-import-btn" onclick="schluesselImportVorschau()" style="display:none">📥 Schlüsselliste übernehmen</button>
     </div>
-    <div id="schl-import"></div>
     <div id="schl-tabelle"></div>
   </div>
 </div>
@@ -6654,7 +6652,6 @@ function renderMaRueckgabeKontrolle() {
 
 // ── Zentrale Schlüsselübersicht (abgeleitet aus Mitarbeiterdaten) ──
 let schlFilter = 'alle';
-let schlImportDaten = null;
 function schluesselAlleZeilen() {
   const zeilen = [];
   (state.mitarbeiter || []).forEach(m => (m.schluessel || []).forEach((k, idx) => zeilen.push({
@@ -6674,7 +6671,6 @@ function renderSchluesselUebersicht() {
   if (!tab) return;
   const esc = bsKwEsc;
   const darf = !!(currentLoginUser?.admin || currentLoginUser?.entwickler);
-  const ib = document.getElementById('schl-import-btn'); if (ib) ib.style.display = darf ? '' : 'none';
   ['alle','ausgegeben','zurückgegeben','ungeklärt'].forEach(f => {
     const b = document.getElementById('schl-f-' + f); if (b) b.className = 'btn btn-sm ' + (schlFilter === f ? 'btn-primary' : 'btn-secondary');
   });
@@ -6730,99 +6726,6 @@ async function schluesselZuordnen(uIdx) {
   renderMitarbeiterPage();
 }
 
-// ── Ausgangs-Schlüsselliste (Stand 25.09.2026) ──
-// person:null = bewusst NICHT automatisch zuordnen (unklar / Lager / Schlüsselkasten).
-const SCHLUESSEL_AUSGANGSLISTE = (() => {
-  const B = 'Büro komplette Berechtigung', E = 'Eingang und Tiefgarage';
-  const L = [
-    ['1424',B,null,'fehlt, gemeldet Verwaltung'], ['1425',B,'Tobias Dräyer'], ['1426',B,'Patrick Günter'], ['1427',B,'Voltz Emmanuelle'],
-    ['1428',B,'Luc Vorburger'], ['1429',B,null,'Schlüsselkasten'],
-    ['1430',E,'Bekim Ibrahimaj'], ['1431',E,'Mitteregger Christian'], ['1432',E,'Fournier Johan'], ['1433',E,'Colin Clement'],
-    ['1434',E,'Patrick Härter'], ['1435',E,'Bonneville Emmanuelle'], ['1436',E,'Ducki Michal'], ['1437',E,'Golec Mateus'],
-    ['1438',E,null,'Zwei Namen: Lionell Umbrecht / Thibeault Riedel'], ['1439',E,'Peter Gompköto'], ['1440',E,'Alexander Weingant'],
-    ['1441',E,'Tristan Fieller'], ['1442',E,null,'bei Tobias / Lager'], ['1443',E,'Boguslaw Stefanovic'], ['1444',E,'Buhadjar Ahmed'],
-    ['1445',E,'Riedel Thibault'], ['1446',E,'Bauer Simon'], ['1447',E,'Jeremy Caniard'], ['1448',E,'Bodein David'], ['1449',E,'Günter Peter'],
-    ['1450',E,null,'rot markiert, Zuordnung aus Bild nicht eindeutig'], ['1451',E,'Scholz Thomas'], ['1452',E,'Sebastian Franck'],
-    ['1453',E,'Marbois Florent'], ['1454',E,'Bohler Yohann'], ['1049',E,null,'bei Tobias / Lager'], ['1054',E,'Jean Philippe Rucklin'],
-    ['1060',E,'Teo Pompiliu'], ['1063',E,'Berhard Bissinger'], ['1064',E,null,'ohne klar erkennbare Zuordnung']
-  ];
-  return L.map(([nummer, berechtigung, person, hinweis]) => ({ nummer, berechtigung, person, hinweis: hinweis || '' }));
-})();
-function schluesselNameTokens(t) { return wpSucheNorm(t).replace(/[^a-z ]/g,' ').split(' ').filter(Boolean).sort(); }
-// Nur EXAKTE Namensübereinstimmung (Reihenfolge/Akzente egal) wird vorausgewählt.
-// Ähnliche Namen werden nur als Vorschlag gezeigt (nicht vorausgewählt).
-function schluesselPersonFinden(person) {
-  const ziel = schluesselNameTokens(person).join(' ');
-  const mas = (state.mitarbeiter || []);
-  const exakt = mas.filter(m => schluesselNameTokens((m.vorname||'') + ' ' + (m.nachname||'')).join(' ') === ziel);
-  if (exakt.length === 1) return { m: exakt[0], art: 'eindeutig' };
-  if (exakt.length > 1) return { m: null, art: 'mehrdeutig' };
-  const zt = schluesselNameTokens(person);
-  const aehnlich = mas.filter(m => {
-    const mt = schluesselNameTokens((m.vorname||'') + ' ' + (m.nachname||''));
-    return zt.length >= 2 && zt.every(z => mt.some(x => x === z || (x.length > 3 && z.length > 3 && (x.startsWith(z.slice(0,4)) || z.startsWith(x.slice(0,4))))));
-  });
-  if (aehnlich.length === 1) return { m: aehnlich[0], art: 'vorschlag' };
-  return { m: null, art: aehnlich.length ? 'mehrdeutig' : 'nicht gefunden' };
-}
-function schluesselImportVorschau() {
-  if (!(currentLoginUser?.admin || currentLoginUser?.entwickler)) return toast('Zugriff verweigert', 'Nur für Personalverantwortliche', '🔒');
-  const box = document.getElementById('schl-import'); if (!box) return;
-  if (schlImportDaten) { schlImportDaten = null; box.innerHTML = ''; return; }
-  const vorhanden = new Set(schluesselAlleZeilen().map(z => z.nummer));
-  schlImportDaten = SCHLUESSEL_AUSGANGSLISTE.map(e => {
-    if (vorhanden.has(e.nummer)) return { ...e, art: 'bereits erfasst', m: null };
-    if (!e.person) return { ...e, art: 'ungeklärt', m: null };
-    const r = schluesselPersonFinden(e.person);
-    return { ...e, art: r.art, m: r.m };
-  });
-  const esc = bsKwEsc;
-  let h = '<div style="margin:10px 0;padding:10px;background:var(--surface2);border-radius:8px;font-size:12px">'
-    + '<div style="margin-bottom:6px;color:var(--muted)">Nur eindeutige Namen sind vorausgewählt. Vorschläge bitte prüfen. Nicht angekreuzte oder unklare Schlüssel werden als „ungeklärt“ hinterlegt. Bereits erfasste Nummern werden übersprungen.</div>';
-  schlImportDaten.forEach((e, i) => {
-    const kann = e.m && (e.art === 'eindeutig' || e.art === 'vorschlag');
-    const ziel = e.art === 'bereits erfasst' ? '<span style="color:var(--muted)">bereits erfasst – übersprungen</span>'
-      : kann ? '→ <strong>' + esc(e.m.vorname + ' ' + e.m.nachname) + '</strong>' + (e.art === 'vorschlag' ? ' <span style="color:var(--yellow,#e8b84b)">(Vorschlag, bitte prüfen)</span>' : '')
-      : '<span style="color:var(--muted)">→ ungeklärt' + (e.person ? ' (' + e.art + ')' : '') + '</span>';
-    h += '<label style="display:flex;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid var(--border)">'
-      + '<input type="checkbox" class="schl-import-cb" data-i="' + i + '"' + (kann ? '' : ' disabled') + (e.art === 'eindeutig' ? ' checked' : '') + '>'
-      + '<span style="font-family:var(--mono);width:40px">' + e.nummer + '</span>'
-      + '<span style="flex:1">' + esc(e.person || e.hinweis) + '</span><span>' + ziel + '</span></label>';
-  });
-  h += '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" onclick="schluesselImportVorschau()">Abbrechen</button>'
-    + '<button type="button" class="btn btn-primary btn-sm" onclick="schluesselImportAusfuehren()">Übernehmen</button></div></div>';
-  box.innerHTML = h;
-}
-async function schluesselImportAusfuehren() {
-  if (!schlImportDaten) return;
-  const gewaehlt = new Set([...document.querySelectorAll('.schl-import-cb:checked')].map(c => Number(c.dataset.i)));
-  const backupMa = JSON.stringify(state.mitarbeiter || []), backupU = JSON.stringify(state.schluesselUngeklaert || null);
-  if (!state.schluesselUngeklaert) state.schluesselUngeklaert = [];
-  const vorhanden = new Set(schluesselAlleZeilen().map(z => z.nummer));
-  let zugeordnet = 0, ungeklaert = 0;
-  schlImportDaten.forEach((e, i) => {
-    if (vorhanden.has(e.nummer)) return;            // keine Dubletten bei erneutem Import
-    if (gewaehlt.has(i) && e.m) {
-      const m = (state.mitarbeiter || []).find(x => String(x.id) === String(e.m.id)); if (!m) return;
-      m.schluessel = [...(m.schluessel || []), { nummer: e.nummer, berechtigung: e.berechtigung, ausgabedatum: '', bemerkung: 'Übernommen aus Schlüsselliste', status: 'ausgegeben', rueckgabedatum: '' }];
-      zugeordnet++;
-    } else {
-      state.schluesselUngeklaert.push({ nummer: e.nummer, berechtigung: e.berechtigung, hinweis: e.person ? 'Liste: ' + e.person + ' – Person nicht eindeutig zugeordnet' : e.hinweis, erfasstAm: maHeute() });
-      ungeklaert++;
-    }
-    vorhanden.add(e.nummer);
-  });
-  const res = await save({verify:true});
-  if (!res || !res.ok) {
-    state.mitarbeiter = JSON.parse(backupMa);
-    const u = JSON.parse(backupU); if (u === null) delete state.schluesselUngeklaert; else state.schluesselUngeklaert = u;
-    return toast('Fehler', 'Speichern nicht bestätigt – nichts übernommen', '⚠️');
-  }
-  schlImportDaten = null;
-  const box = document.getElementById('schl-import'); if (box) box.innerHTML = '';
-  renderMitarbeiterPage();
-  toast('Schlüsselliste übernommen', zugeordnet + ' zugeordnet, ' + ungeklaert + ' ungeklärt', '🔑');
-}
 
 function saveMaModal() {
   const vorname = document.getElementById('ma-vorname').value.trim();
