@@ -24,7 +24,7 @@ function render(rapporte,opts={}) {
 }
 const samples=[
  {id:'rapport_abcd0001',siteId:'42',siteName:'Baustelle Nord',
-  autorId:'m1',autorName:'Patrick Härter',datum:'2026-10-28',
+  autorId:'m1',autorName:'Test Monteur A',datum:'2026-10-28',
   submittedAt:'2026-10-28T09:10:00Z',timeStart:'07:00',timeEnd:'16:00',breakMinutes:30,
   workPerformed:'Türrahmen montiert'},
  {id:'rapport_abcd0002',siteId:'57',siteName:'Baustelle Süd',
@@ -45,7 +45,7 @@ test('eigener Büro-Menüpunkt und eigene Seite, getrennt von Meldungen',()=>{
 });
 test('Rapporte zeigen den originalen Einreicher und Abgabezeit – auch ohne aktiven Mitarbeitereintrag',()=>{
   const view=render(samples);
-  assert.match(view,/Eingereicht von: Patrick Härter/);
+  assert.match(view,/Eingereicht von: Test Monteur A/);
   assert.match(view,/Mitarbeiter-ID: m1/);
   assert.match(view,/Abgegeben am:/);
   assert.match(view,/Rapport-ID: rapport_abcd0001/);
@@ -58,7 +58,7 @@ test('Büro kann nach Baustelle und Verfasser filtern',()=>{
   assert.doesNotMatch(siteView,/Türen montiert/);
   const authorView=render(samples,{autor:'m2'});
   assert.match(authorView,/Test Monteur/);
-  assert.doesNotMatch(authorView,/Eingereicht von: Patrick Härter/);
+  assert.doesNotMatch(authorView,/Eingereicht von: Test Monteur A/);
 });
 test('Rapportdaten sind HTML-escaped und ohne Büroanmeldung nicht sichtbar',()=>{
   const injected=[{...samples[0],autorName:'<img src=x onerror=alert(1)>',
@@ -85,7 +85,7 @@ test('Hinweis bei nicht lesbaren Rapporten; gültige Rapporte bleiben vollständ
   };
   const mit = ctx(2);
   assert.match(mit, /2 Rapport\(e\) konnten nicht gelesen werden/);
-  assert.match(mit, /Patrick Härter/);
+  assert.match(mit, /Test Monteur A/);
   assert.match(mit, /Test Monteur/);
   assert.doesNotMatch(ctx(0), /konnten nicht gelesen werden/);
 });

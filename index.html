@@ -1021,7 +1021,7 @@
       </div>
     </div>
     <div class="form-row cols-2">
-      <div><label>Kontrollschild</label><input type="text" id="fzg-modal-schild" placeholder="z.B. LU 296895"></div>
+      <div><label>Kontrollschild</label><input type="text" id="fzg-modal-schild" placeholder="z.B. AB 123456"></div>
       <div><label>Fahrzeugmarke</label><input type="text" id="fzg-modal-marke" placeholder="z.B. Opel Vivaro"></div>
     </div>
     <hr class="divider">
@@ -1120,7 +1120,7 @@
 
     <div class="form-row cols-2">
       <div><label>Vorname *</label><input type="text" id="ma-vorname" placeholder="z.B. Jonas"></div>
-      <div><label>Nachname *</label><input type="text" id="ma-nachname" placeholder="z.B. Krakau"></div>
+      <div><label>Nachname *</label><input type="text" id="ma-nachname" placeholder="z.B. Muster"></div>
     </div>
     <div class="form-row cols-2">
       <div><label>Telefon</label><input type="tel" id="ma-tel" placeholder="+41 79 123 45 67"></div>
@@ -1163,7 +1163,7 @@
       </div>
     </div>
     <div class="form-row cols-1">
-      <div><label>Notfallkontakt</label><input type="text" id="ma-notfall" placeholder="z.B. Maria Krakau +41 79 000 00 00"></div>
+      <div><label>Notfallkontakt</label><input type="text" id="ma-notfall" placeholder="z.B. Maria Muster +41 79 000 00 00"></div>
     </div>
     <div class="form-row cols-2">
       <div style="position:relative">
@@ -2418,7 +2418,6 @@ function load() {
   migrationMitarbeiterPins();
   mitarbeiterDeduplizieren();
   migrationFahrzeugMonteurId();
-  migrationKontrollschilderRestore();
   migrationSdsBohrer();
   migrationHssBohrer();
   migrationKlebstoffeEtc();
@@ -2495,24 +2494,6 @@ function migrationFahrzeugMonteurId() {
   });
 }
 
-// Einmalige Migration: Kontrollschilder wiederherstellen, die durch den Sync-Bug verloren gingen.
-// Quelle: Backup-Export lagertool-sync-2026-06-18.json
-function migrationKontrollschilderRestore() {
-  if (state._kontrollschilderRestored) return;
-  const bekannt = {
-    'B1':'LU 290390','B2':'LU295295','B3':'LU295584','B4':'LU296144','B5':'LU297708',
-    'B6':'LU296859','B7':'LU297709','B9':'LU297639','B10':'LU297640','B11':'LU297806',
-    'B12':'LU297801','B13':'LU230927','B14':'LU251142','B15':'LU284643','B16':'LU213513',
-    'B17':'LU284701','B18':'LU231168','B19':'LU281787','B20':'AG431942','T100':'LU212991'
-  };
-  let count = 0;
-  (state.fahrzeuge||[]).forEach(f => {
-    if (!f.schild && bekannt[f.name]) { f.schild = bekannt[f.name]; count++; }
-  });
-  state._kontrollschilderRestored = true;
-  if (count > 0) console.log(`[LagerTool] ${count} Kontrollschilder aus Backup wiederhergestellt`);
-}
-
 // ============================================================
 // LOGIN-SYSTEM (Admin/Leiter/Monteur mit PIN)
 // ============================================================
@@ -2520,37 +2501,6 @@ function migrationKontrollschilderRestore() {
 // Einmalige Migration: PINs für bestehende/neue Mitarbeiter setzen + Admin anlegen
 function migrationMitarbeiterPins() {
   if (!state.mitarbeiter) state.mitarbeiter = [];
-
-  // Fehlende Monteure aus altem Baustellen-Manager ergänzen (nur falls Name noch nicht existiert)
-  if (!state._monteureNachimportiert) {
-    const fehlendeListe = [{"vorname":"Ibrahim","nachname":"Bekim","funktion":"leiter","rolle":"leiter"},{"vorname":"Canard","nachname":"Jeremy","funktion":"monteur","rolle":"monteur"},{"vorname":"David","nachname":"Bodein","funktion":"monteur","rolle":"monteur"},{"vorname":"Franck","nachname":"Sebastian","funktion":"leiter","rolle":"leiter"},{"vorname":"Durki","nachname":"Michal","funktion":"monteur","rolle":"monteur"},{"vorname":"Harter","nachname":"Patrick","funktion":"monteur","rolle":"monteur"},{"vorname":"Boguslaw","nachname":"Stefanovic","funktion":"monteur","rolle":"monteur"},{"vorname":"Florent","nachname":"Marbois","funktion":"monteur","rolle":"monteur"},{"vorname":"Slawomir","nachname":"Kubach","funktion":"monteur","rolle":"monteur"},{"vorname":"Sester","nachname":"Christophe","funktion":"leiter","rolle":"leiter"},{"vorname":"Tristan","nachname":"Flieller","funktion":"monteur","rolle":"monteur"},{"vorname":"Gölec","nachname":"Mateus","funktion":"monteur","rolle":"monteur"},{"vorname":"Germpolski","nachname":"Eder","funktion":"monteur","rolle":"monteur"},{"vorname":"Colin","nachname":"Clement","funktion":"monteur","rolle":"monteur"},{"vorname":"Diego","nachname":"Höfs","funktion":"monteur","rolle":"monteur"},{"vorname":"Falasea","nachname":"König","funktion":"monteur","rolle":"monteur"},{"vorname":"Feigel","nachname":"Nicolas","funktion":"monteur","rolle":"monteur"},{"vorname":"Sefki","nachname":"Dauti","funktion":"monteur","rolle":"monteur"},{"vorname":"Günther","nachname":"Peter","funktion":"leiter","rolle":"leiter"},{"vorname":"Müller","nachname":"Christian","funktion":"monteur","rolle":"monteur"},{"vorname":"Böhler","nachname":"Yohan","funktion":"monteur","rolle":"monteur"},{"vorname":"Emmanuel","nachname":"Voltz","funktion":"monteur","rolle":"monteur"},{"vorname":"Emmanuel","nachname":"Bonneville","funktion":"monteur","rolle":"monteur"},{"vorname":"Ahmed","nachname":"Bouhadjar","funktion":"monteur","rolle":"monteur"},{"vorname":"Lionel","nachname":"Umbrecht","funktion":"leiter","rolle":"leiter"},{"vorname":"Fournier","nachname":"Johan","funktion":"monteur","rolle":"monteur"},{"vorname":"Alexandre","nachname":"Weingand","funktion":"leiter","rolle":"leiter"},{"vorname":"Jonas","nachname":"Krakau","funktion":"monteur","rolle":"monteur"},{"vorname":"Thibeault","nachname":"Riedel Frank","funktion":"monteur","rolle":"monteur"},{"vorname":"Ribstein","nachname":"Sebastien","funktion":"monteur","rolle":"monteur"},{"vorname":"Tüchsen","nachname":"Uff","funktion":"monteur","rolle":"monteur"},{"vorname":"Czarny","nachname":"Gregg","funktion":"monteur","rolle":"monteur"},{"vorname":"Sanitar-Bauer","nachname":"Simon","funktion":"monteur","rolle":"monteur"},{"vorname":"Tobias","nachname":"Dräyer","funktion":"leiter","rolle":"leiter","admin":true}];
-    fehlendeListe.forEach(f => {
-      const exists = state.mitarbeiter.some(m =>
-        (m.vorname||'').trim().toLowerCase() === f.vorname.toLowerCase() &&
-        (m.nachname||'').trim().toLowerCase() === f.nachname.toLowerCase()
-      );
-      if (!exists) {
-        state.mitarbeiter.push({
-          id: Date.now() + Math.floor(Math.random()*100000),
-          vorname: f.vorname,
-          nachname: f.nachname,
-          funktion: f.funktion,
-          rolle: f.rolle,
-          pin: '', // PIN nur ueber die Mitarbeiterverwaltung setzen
-          admin: f.admin || false
-        });
-      } else {
-        // PIN ergänzen falls Mitarbeiter existiert aber kein PIN hat
-        const m = state.mitarbeiter.find(m =>
-          (m.vorname||'').trim().toLowerCase() === f.vorname.toLowerCase() &&
-          (m.nachname||'').trim().toLowerCase() === f.nachname.toLowerCase()
-        );
-        if (m && !m.rolle) { m.rolle = f.rolle; }
-        if (m && f.admin && !m.admin) { m.admin = true; }
-      }
-    });
-    state._monteureNachimportiert = true;
-  }
 
   // Tobias Draäyer als zusätzlichen Admin markieren (immer prüfen, unabhängig von obiger Migration)
   // Tobias Dräyer: korrekte Schreibweise + alte historische Tippvariante unterstützen.
@@ -9785,7 +9735,7 @@ Spalten: Eintrittsdatum, Monteur, Fahrzeug, Startzeit, dann die Wochentage (Mont
 Beispiel:
 [
   ["Eintrittsdatum", "Monteur", "Fahrzeug", "Startzeit", "Montag 22.06", "Dienstag 23.06", "Mittwoch 24.06", "Donnerstag 25.06", "Freitag 26.06", "Samstag 27.06", "Sonntag 28.06"],
-  ["08.08.2025", "Luc Vorburger", "Tesla", "06:00 Uhr", "Büro", "Büro", "Büro", "Büro", "Büro", "", ""],
+  ["08.08.2025", "Max Muster", "Fahrzeug A", "06:00 Uhr", "Büro", "Büro", "Büro", "Büro", "Büro", "", ""],
   ...
 ]
 
@@ -12908,70 +12858,7 @@ const PETERHANS_ARTIKEL = [
 ];
 PETERHANS_ARTIKEL.forEach(a => { a.kat = klassifiziereKategorie(a.name, a.nr, a.kat); });
 
-const STANDARD_FAHRZEUGE = [
-  {id:20001, name:'B1', monteur:'Jonas Krakau'},
-  {id:20002, name:'B2', monteur:'Ibrahimaj Bekim'},
-  {id:20003, name:'B3', monteur:'Alexandre Weingand'},
-  {id:20004, name:'B4', monteur:'Golec Mateus'},
-  {id:20005, name:'B5', monteur:'Ducki Michal'},
-  {id:20006, name:'B6', monteur:'Colin Clement'},
-  {id:20007, name:'B7', monteur:'Günther Peter'},
-  {id:20008, name:'B8', monteur:'Caniard Jeremy'},
-  {id:20009, name:'B9', monteur:'Franck Sebastian'},
-  {id:20010, name:'B10', monteur:'Bonneville'},
-  {id:20011, name:'B11', monteur:'Lionel Umbrecht'},
-  {id:20012, name:'B12', monteur:'Slawomir Kubach'},
-  {id:20013, name:'B13', monteur:'Mitteregger Christian'},
-  {id:20014, name:'B14', monteur:'David Bodein'},
-  {id:20015, name:'B15', monteur:'Bohler Yohan'},
-  {id:20016, name:'B16', monteur:'Sester Christophe'},
-  {id:20017, name:'B17', monteur:'Müller Christian'},
-  {id:20018, name:'B18', monteur:'Emmanuel Voltz'},
-  {id:20019, name:'B19', monteur:'Frei'},
-  {id:20020, name:'BL1', monteur:'Urs Graf'},
-  {id:20021, name:'BL2', monteur:'Gompotkö Peter'},
-];
-
-const STANDARD_MITARBEITER = [
-  {id:30001, vorname:'Luc', nachname:'Vorburger', funktion:'Geschäftsführer', startzeit:'06:00', fahrzeugHint:'Tesla', eintritt:'2025-08-08'},
-  {id:30002, vorname:'Ibrahimaj', nachname:'Bekim', funktion:'Monteur', startzeit:'05:00', fahrzeugHint:'B2', eintritt:'2025-04-01'},
-  {id:30003, vorname:'David', nachname:'Bodein', funktion:'Monteur', startzeit:'06:30', fahrzeugHint:'B14', eintritt:'2025-05-01'},
-  {id:30004, vorname:'Franck', nachname:'Sebastian', funktion:'Monteur', startzeit:'06:30', fahrzeugHint:'B9', eintritt:'2025-07-08'},
-  {id:30005, vorname:'Ducki', nachname:'Michal', funktion:'Monteur', startzeit:'08:15', fahrzeugHint:'B5', eintritt:'2025-04-01'},
-  {id:30006, vorname:'Härter', nachname:'Patrick', funktion:'Monteur', startzeit:'08:15', fahrzeugHint:'B5', eintritt:''},
-  {id:30007, vorname:'Tristan', nachname:'Flieller', funktion:'Monteur', startzeit:'08:15', fahrzeugHint:'B5', eintritt:'2026-03-09'},
-  {id:30008, vorname:'Boguslaw', nachname:'Stefanovic', funktion:'Monteur', startzeit:'08:15', fahrzeugHint:'B7', eintritt:'2025-06-02'},
-  {id:30009, vorname:'Slawomir', nachname:'Kubach', funktion:'Monteur', startzeit:'07:00', fahrzeugHint:'B12', eintritt:'2025-06-01'},
-  {id:30010, vorname:'Urs', nachname:'Graf', funktion:'Monteur', startzeit:'07:00', fahrzeugHint:'BL1', eintritt:'2026-03-09'},
-  {id:30011, vorname:'Sester', nachname:'Christophe', funktion:'Monteur', startzeit:'06:30', fahrzeugHint:'B16', eintritt:'2025-08-04'},
-  {id:30012, vorname:'Colin', nachname:'Clement', funktion:'Monteur', startzeit:'', fahrzeugHint:'B6', eintritt:'2025-04-01'},
-  {id:30013, vorname:'Gompotkö', nachname:'Peter', funktion:'Monteur', startzeit:'', fahrzeugHint:'BL2', eintritt:'2025-12-08'},
-  {id:30014, vorname:'Diego', nachname:'Höfs', funktion:'Monteur', startzeit:'', fahrzeugHint:'T100', eintritt:'2025-08-25'},
-  {id:30015, vorname:'Florent', nachname:'Marbois', funktion:'Monteur', startzeit:'', fahrzeugHint:'Kein', eintritt:'2025-06-01'},
-  {id:30016, vorname:'Falasea', nachname:'König', funktion:'Monteur', startzeit:'', fahrzeugHint:'Kein', eintritt:'2025-08-12'},
-  {id:30017, vorname:'Feigel', nachname:'Nicolas', funktion:'Monteur', startzeit:'', fahrzeugHint:'Kein', eintritt:'2025-08-03'},
-  {id:30018, vorname:'Mitteregger', nachname:'Christian', funktion:'Monteur', startzeit:'06:30', fahrzeugHint:'B13', eintritt:'2026-02-02'},
-  {id:30019, vorname:'Sefki', nachname:'Dauti', funktion:'Monteur', startzeit:'06:30', fahrzeugHint:'', eintritt:'2025-08-13'},
-  {id:30020, vorname:'Günther', nachname:'Peter', funktion:'Monteur', startzeit:'07:30', fahrzeugHint:'B7', eintritt:'2025-06-01'},
-  {id:30021, vorname:'Müller', nachname:'Christian', funktion:'Monteur', startzeit:'', fahrzeugHint:'B17', eintritt:'2025-08-04'},
-  {id:30022, vorname:'Bohler', nachname:'Yohan', funktion:'Monteur', startzeit:'', fahrzeugHint:'B15', eintritt:'2025-08-01'},
-  {id:30023, vorname:'Ahmed', nachname:'Bouhadjar', funktion:'Monteur', startzeit:'06:30', fahrzeugHint:'Zug', eintritt:'2025-07-01'},
-  {id:30024, vorname:'Lionel', nachname:'Umbrecht', funktion:'Monteur', startzeit:'06:30', fahrzeugHint:'Zug', eintritt:'2025-05-01'},
-  {id:30025, vorname:'Fournier', nachname:'Johan', funktion:'Monteur', startzeit:'06:30', fahrzeugHint:'Zug', eintritt:'2025-04-01'},
-  {id:30026, vorname:'Alexandre', nachname:'Weingand', funktion:'Monteur', startzeit:'06:00', fahrzeugHint:'B3', eintritt:'2025-06-01'},
-  {id:30027, vorname:'Bonneville', nachname:'', funktion:'Monteur', startzeit:'06:00', fahrzeugHint:'B10', eintritt:'2025-05-01'},
-  {id:30028, vorname:'Jonas', nachname:'Krakau', funktion:'Monteur', startzeit:'06:00', fahrzeugHint:'B1', eintritt:'2025-10-13'},
-  {id:30029, vorname:'Golec', nachname:'Mateus', funktion:'Monteur', startzeit:'', fahrzeugHint:'B4', eintritt:'2025-04-01'},
-  {id:30030, vorname:'Dorian', nachname:'Schwalk', funktion:'Monteur', startzeit:'', fahrzeugHint:'Kein', eintritt:'2026-03-02'},
-  {id:30031, vorname:'Caniard', nachname:'Jeremy', funktion:'Monteur', startzeit:'', fahrzeugHint:'B8', eintritt:'2025-05-01'},
-  {id:30032, vorname:'Emmanuel', nachname:'Voltz', funktion:'Monteur', startzeit:'', fahrzeugHint:'B18', eintritt:'2025-08-05'},
-  {id:30033, vorname:'Ribstein', nachname:'Sebastien', funktion:'Monteur', startzeit:'', fahrzeugHint:'Kein', eintritt:'2025-08-02'},
-  {id:30034, vorname:'Dubs', nachname:'Gilles', funktion:'Monteur', startzeit:'', fahrzeugHint:'Keins', eintritt:'2025-09-01'},
-  {id:30035, vorname:'Thibeault Riedel', nachname:'Franck', funktion:'Monteur', startzeit:'', fahrzeugHint:'Kein', eintritt:'2025-08-10'},
-];
-
-
-function loadDefaultArtikel() {
+standard-arraysfunction loadDefaultArtikel() {
   if (!state.artikel) state.artikel = [];
   if (!state.fahrzeuge) state.fahrzeuge = [];
   if (!state.mitarbeiter) state.mitarbeiter = [];
@@ -12987,16 +12874,6 @@ function loadDefaultArtikel() {
   if (neuHinzu > 0) {
     save();
     toast('Peterhans Artikel geladen', neuHinzu + ' Artikel importiert', '📦');
-  }
-  if (state.fahrzeuge.length === 0) {
-    state.fahrzeuge = STANDARD_FAHRZEUGE.map(f => ({...f}));
-    save();
-    toast('Fahrzeuge geladen', STANDARD_FAHRZEUGE.length + ' Fahrzeuge importiert', '🚐');
-  }
-  if (state.mitarbeiter.length === 0) {
-    state.mitarbeiter = STANDARD_MITARBEITER.map(m => ({...m}));
-    save();
-    toast('Mitarbeiter geladen', STANDARD_MITARBEITER.length + ' Mitarbeiter importiert', '👷');
   }
   if (!state.baustellen) state.baustellen = [];
   if (!state.plan) state.plan = {};

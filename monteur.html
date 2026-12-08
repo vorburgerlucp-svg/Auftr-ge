@@ -511,14 +511,12 @@ function stripLargeData(s) {
   return copy;
 }
 
-// Einmalige Migration: Test-Baustelle mit 4 Mann anlegen, Chef-Monteur = Luc Vorburger
+// Einmalige Migration: Test-Baustelle mit 4 Mann anlegen, Chef-Monteur = erster Admin
 function migrationTestBaustelle() {
   if (state._testBaustelleAngelegt) return;
   if (!Array.isArray(state.baustellen)) state.baustellen = [];
 
-  const luc = (state.mitarbeiter||[]).find(m =>
-    (m.vorname||'').trim().toLowerCase() === 'luc' && (m.nachname||'').trim().toLowerCase() === 'vorburger'
-  );
+  const luc = (state.mitarbeiter||[]).find(m => m.admin === true);
   if (!luc) return; // Mitarbeiterliste evtl. noch nicht geladen — beim nächsten Sync erneut versuchen
 
   // 3 weitere Monteure (ohne Luc) für das Team auswählen

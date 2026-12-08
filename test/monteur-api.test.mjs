@@ -53,7 +53,7 @@ test('denied document download never produces a blob',async()=>{
 
 test('login keeps the session only in memory and never touches browser storage', async () => {
   const api = load(async () => jsonRes(200, { ok: true, sessionToken: 'tok-1', expiresIn: 28800 }));
-  const r = await api.login('Patrick Härter', '4821');
+  const r = await api.login('Test Monteur A', '4821');
   assert.equal(r.expiresIn, 28800);
   assert.equal(api.hasSession(), true);
 });
