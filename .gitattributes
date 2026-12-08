@@ -1,0 +1,2 @@
+# Vendor-Dateien unveraendert ausliefern (keine Zeilenende-Umwandlung, sonst Prueffummen-Abweichung unter Windows)
+vendor/** binary
