@@ -967,7 +967,7 @@
   <div class="card" style="margin-bottom:16px">
     <div style="font-weight:700;margin-bottom:12px">📧 E-Mail Konfiguration</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
-      <div><label>Empfänger-E-Mail</label><input type="email" id="cfg-email" placeholder="lvorburger@montage-welt.ch"></div>
+      <div><label>Empfänger-E-Mail</label><input type="email" id="cfg-email" placeholder="name@example.com"></div>
       <div><label>Absender-Name</label><input type="text" id="cfg-absender" placeholder="Montage Welt LagerTool"></div>
     </div>
     <button class="btn btn-primary btn-sm" onclick="saveConfig()">Speichern</button>
@@ -1124,7 +1124,7 @@
     </div>
     <div class="form-row cols-2">
       <div><label>Telefon</label><input type="tel" id="ma-tel" placeholder="+41 79 123 45 67"></div>
-      <div><label>E-Mail</label><input type="email" id="ma-email" placeholder="j.krakau@firma.ch"></div>
+      <div><label>E-Mail</label><input type="email" id="ma-email" placeholder="name@example.com"></div>
     </div>
     <div class="form-row cols-1">
       <div><label>🏠 Wohnadresse</label><input type="text" id="ma-adresse" placeholder="z.B. Musterstrasse 12, 4000 Basel"></div>
@@ -1177,7 +1177,7 @@
     </div>
     <div class="form-row cols-2">
       <div><label>📞 Telefon Sachbearbeiter</label><input type="tel" id="ma-kontakt-tel" placeholder="+41 79 000 00 00"></div>
-      <div><label>✉️ E-Mail Sachbearbeiter</label><input type="email" id="ma-kontakt-email" placeholder="s.meier@buero.ch"></div>
+      <div><label>✉️ E-Mail Sachbearbeiter</label><input type="email" id="ma-kontakt-email" placeholder="name@example.com"></div>
     </div>
     <hr class="divider">
     <div class="card-title" style="display:flex;justify-content:space-between;align-items:center">
@@ -1630,7 +1630,7 @@
       <div><label>Telefon</label><input type="tel" id="bs-ap-tel" placeholder="+41 61 000 00 00"><label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-weight:normal"><input type="checkbox" id="bs-ap-tel-freigabe"> Telefonnummer für Monteure freigeben</label></div>
     </div>
     <div class="form-row cols-1">
-      <div><label>E-Mail</label><input type="email" id="bs-ap-email" placeholder="t.fust@fust.ch"></div>
+      <div><label>E-Mail</label><input type="email" id="bs-ap-email" placeholder="name@example.com"></div>
     </div>
     <hr class="divider">
     <div class="card-title">🧰 Logistik vor Ort</div>
@@ -1976,7 +1976,7 @@ let state = {
   mitarbeiter: [],
   baustellen: [],
   plan: {}, // plan[datum][maId] = {bsId, status, farbe, notiz}
-  config: { email: 'lvorburger@montage-welt.ch', absender: 'Montage Welt LagerTool' }
+  config: { email: '', absender: 'Montage Welt LagerTool' }
 };
 
 
@@ -2352,18 +2352,6 @@ function migrationDistanzplatten() {
   save();
 }
 
-// Einmalige Migration: R+S Zollikon Baustelle aus altem Baustellen-Manager übernehmen
-function migrationZollikon() {
-  if (!state.baustellen) state.baustellen = [];
-  if (state._zollikonMigriert) return;
-  const exists = state.baustellen.some(b => b.name === 'R+S Zollikon');
-  if (!exists) {
-    state.baustellen.push({"id":1001,"name":"R+S Zollikon","kunde":"","adresse":"Zollikon","von":"2026-06-01","bis":"2026-06-12","positionen":1,"startzeit":"","tasks":[{"id":"tkq33vnwln","name":"Küche","hours":41.5,"monteurHours":{"Mitteregger Christian":5,"Dubs Gilles":5,"Themporär 2":4.5,"Temporär Zollikon":4.5},"kwHours":{},"fertig":false},{"id":"tzqndkw5m6","name":"Oberbaumöbel Astor","hours":3.5,"monteurHours":{},"kwHours":{},"fertig":false},{"id":"twgg0v3bo2","name":"Einbauschrank Eingang","hours":3.5,"monteurHours":{},"kwHours":{},"fertig":false},{"id":"togfq48gnv","name":"Schiebetüre","hours":5.5,"monteurHours":{},"kwHours":{},"fertig":false},{"id":"t77g23dz6r","name":"Waschküche","hours":29.5,"monteurHours":{},"kwHours":{},"fertig":false},{"id":"td4jhy6p4k","name":"Trennwand Küche – Waschküche","hours":17.5,"monteurHours":{"Mitteregger Christian":12,"Dubs Gilles":11.5},"kwHours":{},"fertig":false},{"id":"tepaq2ck4e","name":"Einbauschrank gross Elternzimmer","hours":11.5,"monteurHours":{"Mitteregger Christian":5.5,"Dubs Gilles":5.5},"kwHours":{},"fertig":false},{"id":"t6kkbn4v4j","name":"Einbauschrank klein Elternzimmer","hours":4,"monteurHours":{"Mitteregger Christian":5,"Dubs Gilles":5},"kwHours":{},"fertig":false},{"id":"t5aj1m2xyc","name":"Bett / Bettmöbel Elternzimmer","hours":7.5,"monteurHours":{"Mitteregger Christian":7,"Dubs Gilles":7},"kwHours":{},"fertig":false},{"id":"tpqxgt5iot","name":"Bettmöbel Kinderzimmer","hours":5.5,"monteurHours":{"Mitteregger Christian":9,"Dubs Gilles":9},"kwHours":{},"fertig":false},{"id":"tigrdlcd4e","name":"Einbauschrank Kinderzimmer","hours":5.5,"monteurHours":{"Mitteregger Christian":7,"Dubs Gilles":7},"kwHours":{},"fertig":false},{"id":"t90li8lbqv","name":"Bürotisch an Einbauschrank Kinderzimmer","hours":3.5,"monteurHours":{"Mitteregger Christian":10,"Dubs Gilles":10},"kwHours":{},"fertig":false},{"id":"t9k2t3474h","name":"Einbauschrank Gang Zimmer","hours":6.5,"monteurHours":{},"kwHours":{},"fertig":false}]});
-  }
-  state._zollikonMigriert = true;
-  save();
-}
-
 // Sicherer localStorage-Wrapper: Fallback auf In-Memory wenn localStorage blockiert ist
 // (z.B. bei file:// URLs - "opaque origin" Sicherheitsbeschränkung)
 const safeStorage = (() => {
@@ -2426,9 +2414,7 @@ function load() {
   if (!state.plan) state.plan = {};
   if (!state.config) state.config = {};
   if (!Array.isArray(state.kategorien)) state.kategorien = [];
-  if (!state.config.email) state.config.email = 'lvorburger@montage-welt.ch';
   if (!state.config.absender) state.config.absender = 'Montage Welt LagerTool';
-  migrationZollikon();
   migrationMitarbeiterPins();
   mitarbeiterDeduplizieren();
   migrationFahrzeugMonteurId();
@@ -2574,21 +2560,6 @@ function migrationMitarbeiterPins() {
     ['dräyer','draäyer'].includes((m.nachname||'').trim().toLowerCase())
   );
   tobiasAdmins.forEach(tobias => { if (!tobias.admin) tobias.admin = true; });
-
-  // Zollikon-Team: fehlende Rollen ergaenzen. PINs werden NIE aus dem Code gesetzt.
-  // NUR für bestehende Mitarbeiter – legt KEINE neuen an (Temporäre Monteure entfernt)
-  const pinMap = {
-    'Mitteregger Christian': { rolle: 'leiter' },
-    'Dubs Gilles': { rolle: 'monteur' }
-  };
-  Object.entries(pinMap).forEach(([name, info]) => {
-    let m = state.mitarbeiter.find(x =>
-      (x.vorname + ' ' + x.nachname).trim() === name ||
-      (x.nachname + ' ' + x.vorname).trim() === name
-    );
-    if (!m) return; // Mitarbeiter existiert nicht → NICHTS tun
-    if (!m.rolle) m.rolle = info.rolle;
-  });
 
   save();
 }
