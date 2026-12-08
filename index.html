@@ -3855,7 +3855,7 @@ async function bzAnmelden(source = 'meldungen') {
   const suffix = source === 'rapporte' ? '-rapport' : '';
   const name = (document.getElementById('bz' + suffix + '-login-name')?.value || '').trim();
   const pin = document.getElementById('bz' + suffix + '-login-pin')?.value || '';
-  if (!name || !/^\d{4}$/.test(pin)) { bzMeldung = 'Bitte Name und PIN (4 bis 12 Ziffern) eingeben.'; return bzRender(); }
+  if (!name || !/^\d{4,12}$/.test(pin)) { bzMeldung = 'Bitte Name und PIN (4 bis 12 Ziffern) eingeben.'; return bzRender(); }
   try {
     const r = await bzCall('POST', '/app/office/anmelden', { name, pin });
     bzSession = { token: r.officeSession, name };
@@ -3976,7 +3976,7 @@ function bzRender() {
       <div style="font-weight:700;font-size:14px;margin-bottom:8px">Büro-Anmeldung für Rapporte und Meldungen</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Name und PIN wie bei der Anmeldung. Die Prüfung erfolgt auf dem Server.</div>
       <input type="text" id="bz-login-name" placeholder="Name" style="margin-bottom:6px">
-      <input type="password" id="bz-login-pin" maxlength="4" inputmode="numeric" placeholder="PIN" style="margin-bottom:6px">
+      <input type="password" id="bz-login-pin" maxlength="12" inputmode="numeric" placeholder="PIN" style="margin-bottom:6px">
       <button class="btn btn-primary" onclick="bzAnmelden()">Anmelden</button>
       ${bzMeldung ? `<div style="font-size:12px;color:var(--red);margin-top:8px">${bzEsc(bzMeldung)}</div>` : ''}`;
     return;

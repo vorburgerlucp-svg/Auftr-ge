@@ -33,10 +33,10 @@ function render(){
     root.append(node('h3','Büro-Anmeldung'));
     root.append(node('p','Nur berechtigte Büromitarbeitende können Monteur-Anfragen lesen und beantworten.'));
     const name=field(root,'Name'),pin=field(root,'PIN');
-    name.autocomplete='username';pin.type='password';pin.maxLength=4;pin.inputMode='numeric';
+    name.autocomplete='username';pin.type='password';pin.maxLength=12;pin.inputMode='numeric';
     if(loginError)root.append(node('p',loginError));
     root.append(btn('Anmelden',async()=>{
-      if(!name.value.trim()||!/^\d{4}$/.test(pin.value)){loginError='Bitte Namen und vierstellige PIN eingeben.';render();return;}
+      if(!name.value.trim()||!/^\d{4,12}$/.test(pin.value)){loginError='Bitte Namen und PIN (4 bis 12 Ziffern) eingeben.';render();return;}
       try{
         const version=viewVersion;
         const auth=await bzCall('POST','/app/office/anmelden',{name:name.value.trim(),pin:pin.value});
