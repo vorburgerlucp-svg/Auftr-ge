@@ -2788,7 +2788,7 @@ let loginAdminListe = [];
 async function loginAdminsLaden() {
   try {
     if (!window.lagertoolPilotWorkerAllowed(LT_WORKER_URL)) return;
-    const res = await fetch(LT_WORKER_URL + '/app/office/admins', { cache: 'no-store', credentials: 'omit' });
+    const res = await lagertoolSichererFetch(LT_WORKER_URL + '/app/office/admins', { cache: 'no-store', credentials: 'omit' });
     const data = res.ok ? await res.json() : null;
     loginAdminListe = Array.isArray(data?.admins) ? data.admins.map(a => String(a?.name || '')).filter(Boolean) : [];
   } catch (e) { loginAdminListe = []; }
@@ -2867,7 +2867,7 @@ async function doLogin() {
   try {
     if (!window.lagertoolPilotWorkerAllowed(LT_WORKER_URL)) throw Error('pilot_not_configured');
     const version = bzGeneration;
-    const res = await fetch(LT_WORKER_URL + '/app/office/anmelden', {
+    const res = await lagertoolSichererFetch(LT_WORKER_URL + '/app/office/anmelden', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, pin }),
@@ -3557,6 +3557,21 @@ function bzFehlertext(e) {
   return 'Der Vorgang konnte nicht abgeschlossen werden.';
 }
 
+// F9: Authentifizierte Worker-Aufrufe nur an freigegebene Ursprünge, ohne Zugangsdaten in der URL, ohne Weiterleitung.
+// Erlaubt: https auf einem der konfigurierten Worker-Ursprünge; http nur auf Loopback (lokaler Test).
+function lagertoolZielErlaubt(ziel){
+  let u; try { u = new URL(String(ziel)); } catch (_) { return false; }
+  if (u.username || u.password) return false;
+  const erlaubt = [LT_WORKER_URL, BZ_WORKER, GPT_ASSISTANT_URL, LAGERTOOL_SITE_DOCS_URL]
+    .filter(Boolean).map(x => { try { return new URL(String(x)).origin; } catch (_) { return null; } }).filter(Boolean);
+  if (!erlaubt.includes(u.origin)) return false;
+  if (u.protocol === 'https:') return true;
+  return u.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(u.hostname);
+}
+function lagertoolSichererFetch(ziel, init = {}) {
+  if (!lagertoolZielErlaubt(ziel)) return Promise.reject(new Error('ziel_url_nicht_erlaubt'));
+  return fetch(ziel, Object.assign({}, init, { redirect: 'error' }));
+}
 async function bzCall(method, path, body, {binary = false} = {}) {
   const version = bzGeneration;
   if (!BZ_PILOT_WORKER_OK) {
@@ -3564,7 +3579,7 @@ async function bzCall(method, path, body, {binary = false} = {}) {
   }
   let res;
   try {
-    res = await fetch(BZ_WORKER + path, {
+    res = await lagertoolSichererFetch(BZ_WORKER + path, {
       method,
       headers: Object.assign({ 'Content-Type': 'application/json' }, bzSession ? { Authorization: 'Bearer ' + bzSession.token } : {}),
       body: body ? JSON.stringify(body) : undefined,
@@ -4084,11 +4099,11 @@ async function todoPushAktivieren(){
     if(!('Notification' in window)) throw new Error('Benachrichtigungen werden nicht unterstützt.');
     const permission=await Notification.requestPermission(); if(permission!=='granted') throw new Error('Benachrichtigungen wurden nicht erlaubt.');
     const reg=await todoServiceWorker();
-    const pkRes=await fetch(new URL('api/v1/push/public-key',GPT_ASSISTANT_URL)); const pk=await pkRes.json();
+    const pkRes=await lagertoolSichererFetch(new URL('api/v1/push/public-key',GPT_ASSISTANT_URL)); const pk=await pkRes.json();
     if(!pkRes.ok||!pk.publicKey) throw new Error(pk.message||pk.error||'VAPID Public Key fehlt.');
     let sub=await reg.pushManager.getSubscription();
     if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:todoUrlBase64ToUint8Array(pk.publicKey)});
-    const r=await fetch(new URL('api/v1/push/subscriptions',GPT_ASSISTANT_URL),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+lagertoolOAuthToken},body:JSON.stringify({subscription:sub.toJSON(),device:{ua:navigator.userAgent,platform:navigator.platform||'',label:(currentLoginUser?todoActor().name:'Gerät')}})});
+    const r=await lagertoolSichererFetch(new URL('api/v1/push/subscriptions',GPT_ASSISTANT_URL),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+lagertoolOAuthToken},body:JSON.stringify({subscription:sub.toJSON(),device:{ua:navigator.userAgent,platform:navigator.platform||'',label:(currentLoginUser?todoActor().name:'Gerät')}})});
     const data=await r.json(); if(!r.ok) throw new Error(data.message||data.error||'Push-Registrierung fehlgeschlagen');
     toast('Push aktiv','Dieses Gerät erhält Prio-1- und Prio-2-Meldungen.','🔔'); todoPushStatusAktualisieren();
   }catch(e){ console.warn('[Push] aktivieren',e); toast('Push nicht aktiv',e.message||String(e),'⚠️'); todoPushStatusAktualisieren(); }
@@ -4096,7 +4111,7 @@ async function todoPushAktivieren(){
 async function todoPushDeaktivieren(){
   try{
     const reg=await todoServiceWorker(); const sub=await reg.pushManager.getSubscription(); if(!sub){todoPushStatusAktualisieren();return;}
-    if(lagertoolOAuthToken){ await fetch(new URL('api/v1/push/subscriptions',GPT_ASSISTANT_URL),{method:'DELETE',headers:{'Content-Type':'application/json','Authorization':'Bearer '+lagertoolOAuthToken},body:JSON.stringify({endpoint:sub.endpoint})}); }
+    if(lagertoolOAuthToken){ await lagertoolSichererFetch(new URL('api/v1/push/subscriptions',GPT_ASSISTANT_URL),{method:'DELETE',headers:{'Content-Type':'application/json','Authorization':'Bearer '+lagertoolOAuthToken},body:JSON.stringify({endpoint:sub.endpoint})}); }
     await sub.unsubscribe(); toast('Push deaktiviert','Dieses Gerät erhält keine LagerTool-Pushs mehr.','🔕'); todoPushStatusAktualisieren();
   }catch(e){toast('Push',e.message||String(e),'⚠️');}
 }
@@ -4107,7 +4122,7 @@ async function todoPushSenden(id){
   todoPushImFlug.add(String(id));
   const ctrl=new AbortController(); const timeout=setTimeout(()=>ctrl.abort(),8000);
   try{
-    const r=await fetch(new URL('api/v1/push/notify/'+encodeURIComponent(String(id)),GPT_ASSISTANT_URL),{method:'POST',headers:{'Authorization':'Bearer '+lagertoolOAuthToken,'Content-Type':'application/json'},body:'{}',signal:ctrl.signal});
+    const r=await lagertoolSichererFetch(new URL('api/v1/push/notify/'+encodeURIComponent(String(id)),GPT_ASSISTANT_URL),{method:'POST',headers:{'Authorization':'Bearer '+lagertoolOAuthToken,'Content-Type':'application/json'},body:'{}',signal:ctrl.signal});
     const data=await r.json().catch(()=>({}));
     if(r.status===401){lagertoolOAuthToken=null; try{localStorage.setItem('lagertool_pending_push_todo',String(id));}catch(_){}; return;}
     if(!r.ok) throw new Error(data.message||data.error||'Push-Versand fehlgeschlagen');
@@ -7222,7 +7237,7 @@ async function wpCheckLaden() {
   wpCheckRender();
   let antwort;
   try {
-    antwort = await fetch(BZ_WORKER + `/api/v1/plan/check?from=${von}&to=${bis}`, {
+    antwort = await lagertoolSichererFetch(BZ_WORKER + `/api/v1/plan/check?from=${von}&to=${bis}`, {
       method: 'GET', headers: { Authorization: 'Bearer ' + bzSession.token }, cache: 'no-store', credentials: 'omit'
     });
   } catch (netz) {
@@ -10687,7 +10702,7 @@ async function bsUploadDocumentToServer(file) {
 
   let response, data;
   try {
-    response = await fetch(LAGERTOOL_SITE_DOCS_URL, {
+    response = await lagertoolSichererFetch(LAGERTOOL_SITE_DOCS_URL, {
       method: 'POST',
       headers: {
         'Authorization': 'Bearer ' + token,
@@ -10748,7 +10763,7 @@ async function bsLoadSharedDocuments(interactive = true) {
     status.textContent = 'Gemeinsame Dokumente werden geladen…';
     const token = await lagertoolOAuthEnsureToken();
     const url = new URL(LAGERTOOL_SITE_DOCS_URL); url.searchParams.set('siteId', siteId);
-    const response = await fetch(url, {headers:{Authorization:'Bearer ' + token}, cache:'no-store'});
+    const response = await lagertoolSichererFetch(url, {headers:{Authorization:'Bearer ' + token}, cache:'no-store'});
     const result = await response.json();
     if (response.status === 401) { lagertoolOAuthToken = null; throw new Error('Anmeldung abgelaufen. Bitte erneut auf Laden klicken.'); }
     if (!response.ok || result.ok === false) throw new Error('Ablage nicht erreichbar. Bridge und Tunnel müssen laufen.');
@@ -10779,7 +10794,7 @@ async function bsOpenSharedDocument(siteId, doc, preview) {
     const token = await lagertoolOAuthEnsureToken();
     const url = new URL(LAGERTOOL_SITE_DOCS_URL);
     url.searchParams.set('siteId',siteId); url.searchParams.set('documentId',doc.id);
-    const response = await fetch(url,{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    const response = await lagertoolSichererFetch(url,{headers:{Authorization:'Bearer '+token},cache:'no-store'});
     if (response.status === 401) { lagertoolOAuthToken=null; throw new Error('Bitte erneut anmelden.'); }
     if (!response.ok) throw new Error('Datei nicht erreichbar. Bitte Ablage prüfen.');
     const blob = await response.blob(), objectUrl = URL.createObjectURL(blob);
@@ -14003,7 +14018,7 @@ async function lagertoolOAuthExchangeCode(code, state) {
   body.set('code', code);
   body.set('code_verifier', lagertoolOAuthCodeVerifier);
 
-  const response = await fetch(
+  const response = await lagertoolSichererFetch(
     new URL('oauth/token', GPT_ASSISTANT_URL),
     {
       method: 'POST',
@@ -14108,7 +14123,7 @@ async function gptSend(){
   gptBusy=true; inp.value=''; inp.disabled=true; gptAddMessage('user',message); gptAddMessage('ai','…');
   const box=document.getElementById('gpt-messages'); const pending=box?.lastElementChild;
   try{
-    const r=await fetch(GPT_ASSISTANT_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,context:gptContext(),actor:gptActor(),history:gptHistory})});
+    const r=await lagertoolSichererFetch(GPT_ASSISTANT_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,context:gptContext(),actor:gptActor(),history:gptHistory})});
     let data={}; try{data=await r.json();}catch(_){ }
     if(!r.ok||!data.ok) throw new Error(data.error||('HTTP '+r.status));
     if(pending) pending.remove();
