@@ -2832,10 +2832,14 @@ errEl.textContent = 'Bitte Name und PIN (4 bis 12 Ziffern) eingeben';
 // Der Worker liefert bereits bereinigte Daten: ohne PINs, PIN-Hashes und Anmeldedaten.
 async function officeWorkerLaden(generation) {
   try {
+    const seqVorher = bestandSchreibSeq;
     const res = await bzCall('GET', '/app/office/bestand');
     if (generation !== bzGeneration || !bzSession) return;
     const stand = res && res.stand;
     if (!stand || typeof stand !== 'object') throw new Error('kein_stand');
+    // Eine Buchung wurde waehrend des Abrufs abgeschlossen: die Antwort kann deren Ergebnis nicht enthalten.
+    // Sie wird verworfen; lokale Buchungsstaende bleiben. Der naechste Abruf oder das Speichern holt den Serverstand.
+    if (seqVorher !== bestandSchreibSeq) return;
     // Ungespeicherte lokale Änderungen bleiben bei einem Abruf erhalten (kein stilles Überschreiben).
     // Ein Schlüssel gilt als geändert, wenn er vom zuletzt übernommenen Stand (syncBase) abweicht. Solche Schlüssel
     // bleiben lokal, und die Versionsmarke bleibt alt: das nächste Speichern erkennt den Serverstand und führt
@@ -4606,6 +4610,9 @@ function deleteArtikel(id) {
 // geändert und still verworfen; jetzt wird der Serverwert übernommen oder ein Fehler angezeigt.
 // Zentrale Buchungsfunktion. requestId macht Wiederholungen (verlorene Antwort, Doppelklick) idempotent.
 // Liefert { ok, bestand, duplicate } oder wirft den Fehler des Servers.
+// Zaehler abgeschlossener Bestandsbuchungen dieser Sitzung. Ein Abrufergebnis, das vor einer abgeschlossenen Buchung
+// angefragt wurde, kann den Buchungsstand veraltet zurueckgeben und wird deshalb verworfen (Issue #49, V5).
+let bestandSchreibSeq = 0;
 async function bestandBuchenAtomar(artikelId, delta, requestId) {
   if (!bzSession || !bzSession.token) throw Object.assign(new Error('keine_buero_sitzung'), { code: 'keine_buero_sitzung' });
   const rid = requestId || ('req-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''));
@@ -4619,6 +4626,7 @@ async function bestandBuchenAtomar(artikelId, delta, requestId) {
   }
   const neu = Number(res && res.bestand);
   if (!Number.isFinite(neu)) throw Object.assign(new Error('kein_bestand'), { code: 'kein_bestand' });
+  bestandSchreibSeq++;
   // Basis angleichen: die Buchung ist bereits auf dem Server und darf im nächsten Speichern nicht erneut auffallen.
   const basis = syncBase && (syncBase.artikel || []).find(x => x.id === artikelId);
   if (basis) basis.bestand = neu;
