@@ -198,9 +198,10 @@ function bzPinWechsel(){
   PilotPin.open({change:(altPin,neuPin)=>bzCall('POST','/app/pin-wechsel',{altPin,neuPin}),cancel:bzAbmelden,
     complete:()=>{bzAbmelden();bzMeldung='PIN geändert. Bitte erneut anmelden.';bzRenderRapporte();}});
 }
-async function bzAnmelden(){
-  const nameFeld=document.getElementById('bz-wp-login-name')||document.getElementById('bz-rapport-login-name');
-  const pinFeld=document.getElementById('bz-wp-login-pin')||document.getElementById('bz-rapport-login-pin');
+async function bzAnmelden(quelle){
+  const praefix=quelle==='rapporte'?'bz-rapport-login-':'bz-wp-login-';
+  const nameFeld=document.getElementById(praefix+'name');
+  const pinFeld=document.getElementById(praefix+'pin');
   const name=nameFeld.value.trim();
   const pin=pinFeld.value;
   try{const data=await bzCall('POST','/app/office/anmelden',{name,pin});
