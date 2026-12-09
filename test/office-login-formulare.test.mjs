@@ -9,7 +9,7 @@ function load(fields){
  const doc={getElementById:id=>fields[id]!==undefined?{value:fields[id]}:null};
  const ctx=vm.createContext({document:doc,bzSession:null,bzMeldung:null,posts,
   bzCall:async(m,p,b)=>{posts.push({m,p,b});return {officeSession:'token-synthetisch'};},
-  bzLaden:async()=>{},showPage(){},bzPinWechsel(){},bzAbmelden(){},bzRenderRapporte(){},window:{}});
+  bzLaden:async()=>{},showPage(id){ctx.seiten.push(id);},seiten:[],bzPinWechsel(){},bzAbmelden(){},bzRenderRapporte(){},window:{}});
  vm.runInContext(html.slice(start,end),ctx);
  return ctx;
 }
@@ -28,4 +28,14 @@ test('Rapport-Anmeldung übernimmt keine Werte aus dem Wochenplan-Formular',asyn
  const ctx=load({'bz-rapport-login-name':'','bz-rapport-login-pin':'','bz-wp-login-name':'Test Office','bz-wp-login-pin':'7412'});
  await vm.runInContext("bzAnmelden('rapporte')",ctx);
  assert.deepEqual(JSON.parse(JSON.stringify(ctx.posts.map(p=>p.b))),[{name:'',pin:''}]);
+});
+test('Rapport-Anmeldung bleibt auf der Anfragen-Seite (Rapporte-Karte)',async()=>{
+ const ctx=load({'bz-rapport-login-name':'Test Office','bz-rapport-login-pin':'7412'});
+ await vm.runInContext("bzAnmelden('rapporte')",ctx);
+ assert.deepEqual(JSON.parse(JSON.stringify(ctx.seiten)),['anfragen']);
+});
+test('Wochenplan-Anmeldung wechselt zur Wochenplanung',async()=>{
+ const ctx=load({'bz-wp-login-name':'Test Office','bz-wp-login-pin':'7412'});
+ await vm.runInContext('bzAnmelden()',ctx);
+ assert.deepEqual(JSON.parse(JSON.stringify(ctx.seiten)),['wochenplan']);
 });

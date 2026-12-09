@@ -206,7 +206,7 @@ async function bzAnmelden(quelle){
   const pin=pinFeld.value;
   try{const data=await bzCall('POST','/app/office/anmelden',{name,pin});
     if(!data.officeSession)throw Error('login_failed');bzSession={token:data.officeSession,name};
-    if(data.pinWechselPflicht){bzPinWechsel();return;}await bzLaden();showPage('wochenplan');
+    if(data.pinWechselPflicht){bzPinWechsel();return;}await bzLaden();showPage(quelle==='rapporte'?'anfragen':'wochenplan');
   }catch(e){if(e.code==='session_changed')return;bzAbmelden();bzMeldung='Anmeldung fehlgeschlagen.';bzRenderRapporte();if(window.wochenplanBuero)wochenplanBuero.anzeigen();}
 }
 async function bzLaden(){
