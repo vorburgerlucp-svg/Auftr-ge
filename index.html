@@ -3376,6 +3376,8 @@ async function syncMergeSpeichern(doVerify) {
     if (!r.geaendert) return undefined;                               // Server enthält bereits alles
     // Kopie: r.merged kann auf den lokalen Schnappschuss zeigen (nur lokal geändert) – der darf nicht verändert werden (Wiederholung der Transaktion)
     const audited=syncKopie(r.merged);
+    // F5: To-dos laufen über den Worker-Schreibweg. Der Gesamtstand übernimmt den Serverstand und schreibt sie nicht zurück.
+    if(Array.isArray(remote.todos)) audited.todos=syncKopie(remote.todos); else delete audited.todos;
     vacationPlanAudit(audited,remote.plan,typeof currentLoginUser!=='undefined'?currentLoginUser?.id:null,new Date().toISOString());
     letzte.merged=audited;
     const w = Object.assign({}, audited, { _ts: Math.max(Date.now(), remoteTs + 1) }); letzte.ts = w._ts;
@@ -3994,60 +3996,56 @@ function todoSort(a,b){
   return pa ? aa.localeCompare(bb) : bb.localeCompare(aa);
 }
 
-async function todoPersistMutation(mutator, opts={}) {
-  if (!lagertoolDarfSchreiben()) return lagertoolSchreibsperre('todo');
-  const apply = (target) => {
-    if (!Array.isArray(target.todos)) target.todos=[];
-    mutator(target);
-    target._ts=Math.max(Date.now(),(Number(target._ts)||0)+1);
-    return target;
-  };
-  if (dbRef && hasReceivedFirebaseSync && typeof dbRef.transaction === 'function') {
-    try {
-      const tx = await dbRef.transaction(raw => {
-        let remote=null;
-        try { remote = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch(_) { remote=null; }
-        if (!remote || typeof remote !== 'object') remote=JSON.parse(JSON.stringify(stripLargeData(state)));
-        apply(remote);
-        return JSON.stringify(stripLargeData(remote));
-      }, undefined, false);
-      if (!tx.committed) return {ok:false,error:new Error('Firebase-Transaktion nicht bestätigt')};
-      let persisted=tx.snapshot?.val();
-      try { if(typeof persisted==='string') persisted=JSON.parse(persisted); } catch(_){ persisted=null; }
-      if(persisted && Array.isArray(persisted.todos)) {
-        state.todos=persisted.todos; state._ts=persisted._ts||state._ts;
-        lagertoolKeinCache( JSON.stringify(stripLargeData(state)));
-      }
-      renderTodoPage();
-      todoPopupPruefen();
-      if(opts.pushTodoId) todoPushSenden(opts.pushTodoId);
-      return {ok:true,verified:true};
-    } catch(e) { console.warn('[Todo] Transaktion fehlgeschlagen',e); return {ok:false,error:e}; }
-  }
-  try { apply(state); } catch(e) { return {ok:false,error:e}; }
-  const r=await save({verify:true});
-  renderTodoPage(); todoPopupPruefen();
-  if(r?.ok && opts.pushTodoId) todoPushSenden(opts.pushTodoId);
-  return r;
+// ── F5: To-do-Schreibweg über den Worker (Büro-Sitzung). Kein direkter Firebase-Schreibweg für To-dos. ──
+function bueroKanonisch(x){ if(Array.isArray(x)) return x.map(bueroKanonisch); if(x&&typeof x==='object') return Object.keys(x).sort().reduce((o,k)=>{o[k]=bueroKanonisch(x[k]);return o;},{}); return x; }
+async function bueroVersion(liste){
+  const h=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(bueroKanonisch(liste??[]))));
+  return Array.from(new Uint8Array(h),b=>b.toString(16).padStart(2,'0')).join('');
 }
+const bueroOffen=new Map();
+function bueroRequestId(signatur){
+  let id=bueroOffen.get(signatur);
+  if(!id){ id='fe-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10); bueroOffen.set(signatur,id); }
+  return id;
+}
+async function bueroAendern(sammlung, operationen){
+  if(!bzSession||!bzSession.token) return {ok:false, sitzung:true, error:new Error('Büro-Sitzung abgelaufen. Bitte neu anmelden.')};
+  const signatur=sammlung+'|'+JSON.stringify(operationen);
+  const rid=bueroRequestId(signatur);
+  const erwarteteVersion=await bueroVersion(sammlung==='todos'?(state.todos||[]):(state[sammlung]||[]));
+  let antwort, daten=null;
+  try{
+    antwort=await lagertoolSichererFetch(BZ_WORKER+'/api/v1/buero/aenderungen',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+bzSession.token,'X-Request-Id':rid},body:JSON.stringify({sammlung,erwarteteVersion,operationen}),cache:'no-store',credentials:'omit'});
+    daten=await antwort.json().catch(()=>null);
+  }catch(e){
+    // Nicht bestätigt: dieselbe requestId bleibt für eine bewusste Wiederholung erhalten (kein automatisches Wiederholen).
+    return {ok:false, unbestaetigt:true, error:new Error('Keine Bestätigung vom Server. Bitte erneut versuchen.')};
+  }
+  bueroOffen.delete(signatur);   // definitive Antwort: die nächste Aktion bekommt eine neue requestId
+  if(antwort.ok && daten && daten.ok===true) return {ok:true, data:daten.data};
+  if(antwort.status===401 || (antwort.status===403 && daten?.error==='auth_typ_nicht_erlaubt')) return {ok:false, sitzung:true, error:new Error('Büro-Sitzung abgelaufen. Bitte neu anmelden.')};
+  return {ok:false, konflikt:antwort.status===409 && daten?.error==='version_konflikt', error:new Error(daten?.message||('Speichern abgelehnt ('+(daten?.error||antwort.status)+').'))};
+}
+// Lädt den Bestand nach einer Schreibung neu (Serverstand, nicht der lokale Zwischenstand).
+async function todoNeuLaden(){
+  if(!dbRef||typeof dbRef.once!=='function') return;
+  const snap=await dbRef.once('value'); let z=snap.val(); if(typeof z==='string'){ try{z=JSON.parse(z);}catch(_){z=null;} }
+  if(z&&typeof z==='object'){ state.todos=Array.isArray(z.todos)?z.todos:[]; state._ts=z._ts||state._ts; }
+  renderTodoPage(); todoPopupPruefen();
+}
+async function todoBueroErgebnis(res, erfolgText){
+  if(res.ok){ await todoNeuLaden(); if(erfolgText) toast('To-do', erfolgText, '✅'); return res; }
+  if(res.konflikt){ await todoNeuLaden(); toast('Parallele Änderung','Der To-do-Bestand wurde inzwischen geändert. Bitte die Aktion erneut ausführen.','⚠️'); return res; }
+  toast('Nicht gespeichert', res.error?.message||'To-do konnte nicht geändert werden','⚠️');
+  return res;
+}
+// Fail-closed: kein Aufrufer darf To-dos mehr über den Gesamtstand schreiben.
+async function todoPersistMutation(){ return {ok:false, error:new Error('To-do-Änderungen laufen nur über den Büro-Schreibweg.')}; }
 
 async function todoAktion(id, aktion) {
-  const actor=todoActor(), now=new Date().toISOString();
-  const res=await todoPersistMutation(s=>{
-    const t=(s.todos||[]).find(x=>String(x.id)===String(id)); if(!t) throw new Error('To-do nicht gefunden');
-    const wf=todoWorkflowEnsure(t);
-    if(aktion==='seen') { wf.seenBy[actor.id]={name:actor.name,at:now}; }
-    else if(aktion==='processing') { wf.seenBy[actor.id]={name:actor.name,at:now}; wf.status='processing'; wf.processingBy=actor.name; wf.processingAt=now; }
-    else if(aktion==='complete') { wf.seenBy[actor.id]={name:actor.name,at:now}; wf.status='completed'; wf.completedBy=actor.name; wf.completedAt=now; t.erledigt=true; t.erledigtDurch=actor.name; t.erledigtAm=now; }
-    else if(aktion==='close') { if(!(wf.status==='completed'||t.erledigt)) throw new Error('Nur erledigte To-dos können geschlossen werden'); wf.status='closed'; wf.closedBy=actor.name; wf.closedAt=now; t.geschlossen=true; }
-    else if(aktion==='reopen') { wf.status='open'; wf.completedBy=null; wf.completedAt=null; wf.closedBy=null; wf.closedAt=null; t.erledigt=false; t.erledigtDurch=null; t.erledigtAm=null; t.geschlossen=false; }
-    t.letzteAenderung={at:now,actor};
-  });
-  if(!res?.ok) toast('Nicht gespeichert',res?.error?.message||'To-do konnte nicht geändert werden','⚠️');
-  else {
-    const msg={seen:'Als gesehen markiert',processing:'In Bearbeitung',complete:'Als erledigt markiert',close:'To-do geschlossen',reopen:'To-do wieder geöffnet'}[aktion]||'Aktualisiert';
-    toast('To-do',msg,'✅');
-  }
+  const res=await bueroAendern('todos',[{typ:'aktion', id:String(id), aktion}]);
+  const msg={seen:'Als gesehen markiert',processing:'In Bearbeitung',complete:'Als erledigt markiert',close:'To-do geschlossen',reopen:'To-do wieder geöffnet'}[aktion]||'Aktualisiert';
+  return todoBueroErgebnis(res, msg);
 }
 
 function todoGesehenVonAktuellem(t){ const a=todoActor(); return !!todoWorkflowEnsure(t)?.seenBy?.[a.id]; }
@@ -4219,20 +4217,7 @@ function todoAuswahlAufheben() {
 // SAVE→VERIFY, bevor die Löschung als ausgeführt gilt (kein Scheinerfolg).
 async function todoAusgewaehlteLoeschen() {
   if (!todoAusgewaehlt.size) return;
-  const anzahl = todoAusgewaehlt.size;
-  if (!confirm(anzahl+' ausgewählte To-do(s) löschen?')) return;
-  const ids = new Set(todoAusgewaehlt);
-  const vorher = state.todos;
-  state.todos = (state.todos||[]).filter(t => !ids.has(t.id));
-  const res = await save({verify:true});
-  if (!res || !res.ok) {
-    state.todos = vorher; // Speichern nicht bestätigt -> lokale Änderung zurücknehmen
-    toast('Nicht gelöscht', 'Speichern nicht bestätigt – bitte erneut versuchen', '⛔');
-    return;
-  }
-  todoAusgewaehlt.clear();
-  renderTodoPage();
-  toast('Gelöscht', anzahl+' To-do(s) entfernt', '🗑');
+  toast('Nicht möglich','To-dos löschen ist nur über die Administration möglich.','⛔');
 }
 
 function toggleTodo(id) {
@@ -4243,34 +4228,30 @@ function toggleTodo(id) {
 function setTodoText(id, val) {
   const trimmed=String(val||'').trim();
   if(!trimmed){toast('Fehler','Haupttext darf nicht leer sein','⚠️');renderTodoPage();return;}
-  const p=todoPrioritaetAusText(trimmed), now=new Date().toISOString();
-  todoPersistMutation(s=>{const t=(s.todos||[]).find(x=>String(x.id)===String(id));if(!t)throw new Error('To-do nicht gefunden');t.text=trimmed;if(p>0&&todoPrioritaet(t)===0){t.priority=p;const wf=todoWorkflowEnsure(t);wf.push.requestedAt=now;wf.push.sentAt=null;}t.letzteAenderung={at:now,actor:todoActor()};},{pushTodoId:p>0?id:null});
+  const t=(state.todos||[]).find(x=>String(x.id)===String(id));
+  if(!t){toast('Fehler','To-do nicht gefunden','⚠️');renderTodoPage();return;}
+  const p=todoPrioritaetAusText(trimmed);
+  const daten={id:String(id), text:trimmed};
+  if(p>0 && todoPrioritaet(t)===0) daten.priority=p;
+  return bueroAendern('todos',[{typ:'aendern', daten}]).then(res=>todoBueroErgebnis(res,'Text geändert'));
 }
 
 async function addTodoItem() {
   const textEl=document.getElementById('todo-neu-text'), zustEl=document.getElementById('todo-neu-zustaendig');
   const text=String(textEl?.value||'').trim(); if(!text)return toast('Fehler','Text erforderlich','⚠️');
-  const actor=todoActor(), now=new Date().toISOString(), priority=todoPrioritaetAusText(text), id=Date.now()+Math.floor(Math.random()*10000);
-  const todo={id,text,bsId:null,zustaendig:String(zustEl?.value||'').trim()||'–',erledigt:false,erledigtDurch:null,erledigtAm:null,notiz:'',erstelltAm:now,erstelltVon:actor.name,quelle:'Manuell',ausdruecklich:true,priority,
-    wf:{status:'open',seenBy:{},processingBy:null,processingAt:null,completedBy:null,completedAt:null,closedBy:null,closedAt:null,push:priority?{requestedAt:now,sentAt:null}:{}}};
-  const res=await todoPersistMutation(s=>{if(!(s.todos||[]).some(x=>String(x.id)===String(id)))s.todos.push(JSON.parse(JSON.stringify(todo)));},{pushTodoId:priority?id:null});
-  if(!res?.ok)return toast('Nicht gespeichert',res?.error?.message||'Firebase-Fehler','⚠️');
+  const priority=todoPrioritaetAusText(text);
+  const daten={text, zustaendig:String(zustEl?.value||'').trim()||'–', notiz:'', bsId:null, kind:'arbeit', priority};
+  const res=await bueroAendern('todos',[{typ:'anlegen', daten}]);
+  if(!res.ok){ await todoBueroErgebnis(res,''); return; }   // Eingabe bleibt stehen; keine automatische Wiederholung
   if(textEl)textEl.value=''; if(zustEl)zustEl.value='';
+  await todoNeuLaden();
+  const neuId=res.data?.betroffeneIds?.[0];
   toast(priority===1?'🔴 Prio 1 erstellt':priority===2?'🟡 Prio 2 erstellt':'To-do hinzugefügt',text,'✅');
+  if(priority && neuId) todoPushSenden(neuId);
 }
 
 async function deleteTodoItem(id) {
-  if (!confirm('To-Do l\u00f6schen?')) return;
-  const vorher = state.todos;
-  state.todos = (state.todos||[]).filter(t => t.id !== id);
-  const res = await save({verify:true});
-  if (!res || !res.ok) {
-    state.todos = vorher;
-    toast('Nicht gelöscht', 'Speichern nicht bestätigt – bitte erneut versuchen', '⛔');
-    return;
-  }
-  todoAusgewaehlt.delete(id);
-  renderTodoPage();
+  toast('Nicht möglich','To-dos löschen ist nur über die Administration möglich.','⛔');
 }
 
 function renderEinstellungen() {
