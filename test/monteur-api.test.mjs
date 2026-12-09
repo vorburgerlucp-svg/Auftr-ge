@@ -163,7 +163,7 @@ test('first login exposes PIN requirement, change ends session and requires a ne
  assert.equal((await api.login('Test','1234')).pinWechselPflicht,true);
  await api.changePin('1234','5678');
  assert.equal(api.hasSession(),false);
- assert.equal(seen[1].url,'/app/pin-wechsel');
+ assert.equal(seen[1].url,'/app/monteur/pin-wechsel');
  assert.equal(seen[1].init.headers.Authorization,'Bearer restricted');
 });
 test('late login after logout cannot restore a session',async()=>{

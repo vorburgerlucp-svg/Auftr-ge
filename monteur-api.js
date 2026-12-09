@@ -143,7 +143,7 @@
     },
 
     async changePin(altPin, neuPin) {
-      const result = await send('/app/pin-wechsel', 'POST', { altPin, neuPin }, null, { keepSessionOn401: true, retryNetwork: true });
+      const result = await send('/app/monteur/pin-wechsel', 'POST', { altPin, neuPin }, null, { keepSessionOn401: true, retryNetwork: true });
       api.endSession();
       return result;
     },
