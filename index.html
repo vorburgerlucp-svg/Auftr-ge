@@ -12858,7 +12858,7 @@ const PETERHANS_ARTIKEL = [
 ];
 PETERHANS_ARTIKEL.forEach(a => { a.kat = klassifiziereKategorie(a.name, a.nr, a.kat); });
 
-standard-arraysfunction loadDefaultArtikel() {
+function loadDefaultArtikel() {
   if (!state.artikel) state.artikel = [];
   if (!state.fahrzeuge) state.fahrzeuge = [];
   if (!state.mitarbeiter) state.mitarbeiter = [];
