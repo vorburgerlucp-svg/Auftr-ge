@@ -2884,7 +2884,7 @@ async function doLogin() {
       bzPinWechsel();
       return;
     }
-    if (!res.ok || !data || !data.firebaseToken || !data.officeSession) {
+    if (!res.ok || !data || !data.officeSession) {
       throw new Error(res.status === 0 ? 'netz' : 'abgelehnt');
     }
     r = data;
@@ -2903,31 +2903,68 @@ async function doLogin() {
   officeWartetAufSync = String(r.employeeId);
   officeSyncGeneration = bzGeneration;
   document.getElementById('login-pin').value = '';
-  officeFirebaseAnmelden(r.firebaseToken);
+  officeBootstrapStarten(bzGeneration);
 }
 
 // Firebase ausschliesslich mit dem Custom-Token. Keine anonyme Anmeldung.
-function officeFirebaseAnmelden(token) {
-  const generation = bzGeneration;
+// A2: Der Büro-Browser erhält kein Firebase-Token. Bestand und Versionen kommen vom Worker (GET /app/office/bootstrap).
+let bzVersionen = {};
+let bzPollTimer = null;
+let bzSchreibSeq = 0;
+let bzMutationen = 0;
+let bzSperrHinweisZeit = 0;
+function officeBestandAnwenden(paket, versionen) {
+  state = paket && typeof paket === 'object' ? paket : {};
+  if (!Array.isArray(state.mitarbeiter)) state.mitarbeiter = [];
+  if (!Array.isArray(state.fahrzeuge)) state.fahrzeuge = [];
+  if (!Array.isArray(state.artikel)) state.artikel = [];
+  if (!Array.isArray(state.baustellen)) state.baustellen = [];
+  if (!Array.isArray(state.werkzeug)) state.werkzeug = [];
+  if (!Array.isArray(state.todos)) state.todos = [];
+  if (!state.plan) state.plan = {};
+  syncBase = syncKopie(state);
+  bzVersionen = versionen && typeof versionen === 'object' ? versionen : {};
+}
+async function officeBestandLaden(generation = bzGeneration) {
+  if (!bzSession || !bzSession.token) return { ok: false, sitzung: true };
+  let res, data = null;
   try {
-    if (typeof firebase === 'undefined') throw new Error('sdk');
-    firebase.auth().signInWithCustomToken(token)
-      .then(() => {
-        if (generation !== bzGeneration || !bzSession) {
-          firebase.auth().signOut().catch(() => {});
-          if (bzSession) officeSitzungAbgelaufen();
-          return;
-        }
-        startFirebaseListener(generation);
-      })
-      .catch(err => {
-        if (generation !== bzGeneration) return;
-        console.error('[Firebase] Anmeldung mit Token fehlgeschlagen');
-        officeAnmeldungFehlgeschlagen('Firebase-Anmeldung fehlgeschlagen. Bitte erneut anmelden.');
-      });
-  } catch (e) {
-    officeAnmeldungFehlgeschlagen('Firebase ist nicht verfügbar.');
+    res = await lagertoolSichererFetch(LT_WORKER_URL + '/app/office/bootstrap', {
+      method: 'GET', headers: { 'Authorization': 'Bearer ' + bzSession.token }, cache: 'no-store', credentials: 'omit'
+    });
+    data = await res.json().catch(() => null);
+  } catch (e) { return { ok: false, fehler: 'netz' }; }
+  if (generation !== bzGeneration) return { ok: false, veraltet: true };
+  if (res.status === 401 || res.status === 403) return { ok: false, sitzung: true };
+  if (!res.ok || !data || data.ok !== true || !data.stand) return { ok: false, fehler: 'bestand', status: res.status };
+  return { ok: true, stand: data.stand, versionen: data.versionen || {} };
+}
+async function officeBootstrapStarten(generation) {
+  const r = await officeBestandLaden(generation);
+  if (generation !== bzGeneration) return;
+  if (!r.ok) {
+    officeAnmeldungFehlgeschlagen(r.sitzung ? 'Büro-Sitzung abgelaufen. Bitte erneut anmelden.' : 'Bestand konnte nicht geladen werden. Bitte erneut anmelden.');
+    return;
   }
+  officeBestandAnwenden(r.stand, r.versionen);
+  markFirebaseSynced();          // Büro-Berechtigung im geladenen Bestand prüfen, danach Anmeldung abschließen
+  officeBestandPollingStarten();
+}
+function officeBestandPollingStarten() {
+  if (bzPollTimer) clearInterval(bzPollTimer);
+  bzPollTimer = setInterval(() => officeBestandAktualisieren(), 20000);
+}
+function officeBestandPollingStoppen() { if (bzPollTimer) { clearInterval(bzPollTimer); bzPollTimer = null; } }
+// Polling: veraltete Antworten werden verworfen, wenn während des Abrufs geschrieben wurde.
+async function officeBestandAktualisieren() {
+  if (!bzSession || !currentLoginUser || bzMutationen > 0) return;
+  const gen = bzGeneration, seq = bzSchreibSeq;
+  const r = await officeBestandLaden(gen);
+  if (gen !== bzGeneration || !bzSession) return;
+  if (r.sitzung) { officeBestandPollingStoppen(); officeSitzungAbgelaufen(); return; }
+  if (!r.ok || seq !== bzSchreibSeq || bzMutationen > 0) return;
+  officeBestandAnwenden(r.stand, r.versionen);
+  try { renderTodoPage(); } catch (_) {}
 }
 
 function officeAnmeldungFehlgeschlagen(text) {
@@ -3417,6 +3454,12 @@ async function syncMergeSpeichern(doVerify) {
   return { ok: true, verified, nachgeaendert, gemerged: !!(letzte && letzte.remoteGeaendert), konflikte, teilweise: konflikte.length > 0 };
 }
 function save(opts) {
+  // A2: Ohne Firebase-Listener gibt es für Büro-Bereiche keinen Schreibweg über den Browser. Sichtbar abweisen.
+  if (bzSession && !dbRef) {
+    const text = 'Dieser Bereich ist noch nicht über den Worker angebunden. Änderung nicht gespeichert.';
+    if (Date.now() - bzSperrHinweisZeit > 10000) { bzSperrHinweisZeit = Date.now(); toast('Nicht gespeichert', text, '⚠️'); }
+    return Promise.resolve({ ok: false, error: new Error(text) });
+  }
   // Letzte Schutzschicht: ohne gültige Anmeldung weder Firebase noch lokalen Cache schreiben.
   if (!lagertoolDarfSchreiben()) return Promise.resolve(lagertoolSchreibsperre('save'));
   const doVerify = !!(opts && opts.verify);
@@ -4017,10 +4060,17 @@ function bueroRequestId(signatur){
   return id;
 }
 async function bueroAendern(sammlung, operationen){
+  bzSchreibSeq++; bzMutationen++;
+  try { return await bueroAendernIntern(sammlung, operationen); }
+  finally { bzMutationen--; bzSchreibSeq++; }
+}
+async function bueroAendernIntern(sammlung, operationen){
   if(!bzSession||!bzSession.token) return {ok:false, sitzung:true, error:new Error('Büro-Sitzung abgelaufen. Bitte neu anmelden.')};
   const signatur=sammlung+'|'+JSON.stringify(operationen);
   const rid=bueroRequestId(signatur);
-  const erwarteteVersion=await bueroVersion(sammlung==='todos'?(state.todos||[]):(state[sammlung]||[]));
+  if (!bzVersionen[sammlung]) { const frisch = await officeBestandLaden(); if (frisch.ok) officeBestandAnwenden(frisch.stand, frisch.versionen); }
+  const erwarteteVersion = bzVersionen[sammlung];
+  if (!erwarteteVersion) return {ok:false, error:new Error('Bestandsversion unbekannt. Bitte die Seite neu laden.')};
   let antwort, daten=null;
   try{
     antwort=await lagertoolSichererFetch(BZ_WORKER+'/api/v1/buero/aenderungen',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+bzSession.token,'X-Request-Id':rid},body:JSON.stringify({sammlung,erwarteteVersion,operationen}),cache:'no-store',credentials:'omit'});
@@ -4030,15 +4080,15 @@ async function bueroAendern(sammlung, operationen){
     return {ok:false, unbestaetigt:true, error:new Error('Keine Bestätigung vom Server. Bitte erneut versuchen.')};
   }
   bueroOffen.delete(signatur);   // definitive Antwort: die nächste Aktion bekommt eine neue requestId
-  if(antwort.ok && daten && daten.ok===true) return {ok:true, data:daten.data};
+  if(antwort.ok && daten && daten.ok===true) { const e = daten.data ?? daten; if (e.versionNachher) bzVersionen[sammlung] = e.versionNachher; return {ok:true, data:e}; }
   if(antwort.status===401 || (antwort.status===403 && daten?.error==='auth_typ_nicht_erlaubt')) return {ok:false, sitzung:true, error:new Error('Büro-Sitzung abgelaufen. Bitte neu anmelden.')};
   return {ok:false, konflikt:antwort.status===409 && daten?.error==='version_konflikt', error:new Error(daten?.message||('Speichern abgelehnt ('+(daten?.error||antwort.status)+').'))};
 }
 // Lädt den Bestand nach einer Schreibung neu (Serverstand, nicht der lokale Zwischenstand).
 async function todoNeuLaden(){
-  if(!dbRef||typeof dbRef.once!=='function') return;
-  const snap=await dbRef.once('value'); let z=snap.val(); if(typeof z==='string'){ try{z=JSON.parse(z);}catch(_){z=null;} }
-  if(z&&typeof z==='object'){ state.todos=Array.isArray(z.todos)?z.todos:[]; state._ts=z._ts||state._ts; }
+  const r = await officeBestandLaden();
+  if (r.sitzung) { officeBestandPollingStoppen(); officeSitzungAbgelaufen(); return; }
+  if (r.ok) officeBestandAnwenden(r.stand, r.versionen);
   renderTodoPage(); todoPopupPruefen();
 }
 async function todoBueroErgebnis(res, erfolgText){
