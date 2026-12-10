@@ -3077,10 +3077,10 @@ function pruefeGeburtstagsTodos() {
   const ziel = new Date(heute); ziel.setDate(ziel.getDate()+3);
   let geaendert = false;
   state.mitarbeiter.forEach(m => {
-    if (!m.geburtsdatum || m.abgemeldet) return;
-    const gd = new Date(m.geburtsdatum+'T12:00');
-    if (isNaN(gd.getTime())) return;
-    if (gd.getMonth()!==ziel.getMonth() || gd.getDate()!==ziel.getDate()) return;
+    // Büro-Ansicht: nur Tag und Monat (MM-DD) vom Server, kein Geburtsdatum im Browser.
+    if (!m.geburtstagTagMonat || m.abgemeldet) return;
+    const [gm, gt] = String(m.geburtstagTagMonat).split('-').map(Number);
+    if (!gm || !gt || gm-1!==ziel.getMonth() || gt!==ziel.getDate()) return;
     if (m._geburtstagTodoJahr === jahr) return; // dieses Jahr bereits angelegt
     const name = ((m.vorname||'')+' '+(m.nachname||'')).trim();
     todoErstellen({ text: 'Geburtstagsgeschenk vorbereiten – '+name, quelle:'Automatisch' },
@@ -11376,6 +11376,72 @@ async function bsPruefeHotelBedarf(data, oldBs) {
   }
 }
 
+// ── F5: Baustellen-Schreibweg über den Worker. Stammdaten und Aufgaben laufen über die Büro-Engine.
+// Termin, Team, Dokumente, Fahrtzeit, Excel und Abschluss bleiben am Planungs-/Dokumentweg und sind hier gesperrt.
+const BS_OPERATIV = ['name','kunde','adresse','notiz','beendet','startzeit','farbeHex','auftragsnummer','sollStunden','montageArt','montageTyp','montageDetail','apName','apTel','apTelFreigegeben','apEmail','parkplatz','zufahrt','material','werkzeug','hotelName','hotelAdresse','hotelDaten','abfahrtAllschwil'];
+const BS_AUFGABE_FELDER = ['name','hours','monteurHours','kwHours','fertig'];
+function bsLeer(v){ return v===undefined||v===null||v===''||(Array.isArray(v)&&v.length===0)||(typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===0); }
+function bsGleich(a,b){ if(bsLeer(a)&&bsLeer(b)) return true; return JSON.stringify(bueroKanonisch(a??null))===JSON.stringify(bueroKanonisch(b??null)); }
+// Felder, die sich geändert haben und nicht über diesen Schreibweg gehen.
+function bsNichtMigriert(data, alt){
+  const erlaubt = new Set(['id','tasks'].concat(BS_OPERATIV));
+  return Object.keys(data).filter(k => !erlaubt.has(k) && !bsGleich(data[k], alt[k]) && !(k==='positionen' && Number(data[k])===1));
+}
+async function bsNeuLaden(){
+  const r = await officeBestandLaden();
+  if (r.sitzung) { officeBestandPollingStoppen(); officeSitzungAbgelaufen(); return; }
+  if (r.ok) officeBestandAnwenden(r.stand, r.versionen);
+  try { if (document.getElementById('page-baustatus')?.classList.contains('active')) renderBaustatus(); else renderWochenplan(); } catch(_){ }
+}
+function bsAufgabenOps(neu, alt, bsId){
+  const ops=[]; const altMap=new Map(alt.map(t=>[String(t.id),t])); const neuIds=new Set();
+  for (const t of neu) {
+    neuIds.add(String(t.id));
+    const daten={ name:String(t.name||'').trim(), hours:Number(t.hours)||0, monteurHours:t.monteurHours||{}, kwHours:t.kwHours||{}, fertig:!!t.fertig };
+    const a=altMap.get(String(t.id));
+    if(!a){ ops.push({typ:'aufgabe', bsId, aktion:'anlegen', daten}); continue; }
+    const d={}; for(const k of BS_AUFGABE_FELDER) if(!bsGleich(daten[k], a[k])) d[k]=daten[k];
+    if(Object.keys(d).length) ops.push({typ:'aufgabe', bsId, aktion:'aendern', id:String(a.id), daten:d});
+  }
+  for(const a of alt) if(!neuIds.has(String(a.id))) ops.push({typ:'aufgabe', bsId, aktion:'loeschen', id:String(a.id)});
+  return ops;
+}
+// Speichert eine Baustelle über den Worker. true bei Erfolg. Gesperrte Änderungen: nichts wird gesendet.
+async function bsWorkerSpeichern(data, alt){
+  alt = alt || null;
+  const nicht = bsNichtMigriert(data, alt || {});
+  if (nicht.length) { toast('Nicht gespeichert','Noch nicht über den Worker angebunden: '+nicht.join(', ')+'. Nichts wurde geändert.','⛔'); return false; }
+  const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const altTasks = alt && Array.isArray(alt.tasks) ? alt.tasks : [];
+  const erbitte = async (ops, okText) => {
+    const res = await bueroAendern('baustellen', ops);
+    if (res.ok) { await bsNeuLaden(); if (okText) toast('Baustelle', okText, '✅'); return { ok:true, data:res.data }; }
+    if (res.sitzung) { officeSitzungAbgelaufen(); return { ok:false }; }
+    if (res.konflikt) { await bsNeuLaden(); toast('Parallele Änderung','Der Baustellenbestand wurde inzwischen geändert. Bitte erneut speichern.','⚠️'); return { ok:false }; }
+    toast('Nicht gespeichert', res.error?.message || 'Baustelle konnte nicht gespeichert werden', '⛔');
+    return { ok:false };
+  };
+  if (alt) {
+    const ops=[];
+    const d={}; for(const k of BS_OPERATIV) if(!bsGleich(data[k], alt[k])) d[k]=data[k];
+    if (Object.keys(d).length) ops.push({typ:'aendern', daten:Object.assign({id:alt.id}, d)});
+    ops.push(...bsAufgabenOps(tasks, altTasks, alt.id));
+    if (!ops.length) { toast('Baustelle', 'Keine Änderung', 'ℹ️'); return true; }
+    return (await erbitte(ops, 'Gespeichert: '+(data.name||''))).ok;
+  }
+  const daten={}; for(const k of BS_OPERATIV) if(data[k]!==undefined) daten[k]=data[k];
+  const r1 = await erbitte([{typ:'anlegen', daten}], null);
+  if (!r1.ok) return false;
+  const neuId = r1.data?.betroffeneIds?.[0];
+  const aufg = neuId !== undefined ? bsAufgabenOps(tasks, [], neuId) : [];
+  if (aufg.length) {
+    const r2 = await erbitte(aufg, null);
+    if (!r2.ok) { toast('Teilweise gespeichert','Baustelle angelegt, Aufgaben nicht übernommen. Bitte Aufgaben erneut erfassen.','⚠️'); return false; }
+  }
+  toast('Baustelle angelegt', String(data.name||''), '✅');
+  return true;
+}
+
 async function saveBsModal() {
   const name=document.getElementById('bs-name').value.trim();
   if(!name) return toast('Fehler','Name erforderlich','⚠️');
@@ -11448,6 +11514,8 @@ async function saveBsModal() {
   await bsPruefeHotelBedarf(data, oldBs);
 
   data.notiz = bsNotizMitAufgebot(data.notiz, data);
+  // F5: Über den Worker. Termin/Team/Dokumente sind dort gesperrt (bsWorkerSpeichern).
+  if (bzSession) { const ok = await bsWorkerSpeichern(data, oldBs); if (ok) closeBsModal(); return; }
 
   // ── UMDISPOSITION (Priorität 4) ──────────────────────────
   const neueTeamIds = [...new Set([...(data.teamMonteurIds||[]), data.chefMonteurId].filter(Boolean))];
@@ -13372,10 +13440,7 @@ function bsToggleBeendet(bauId) {
     // Abschluss-Modal öffnen statt direkt beenden
     openBsAbschlussModal(bauId);
   } else {
-    bau.beendet = false;
-    save();
-    renderBaustatusKW();
-    toast('Wieder aktiv', bau.name, '🏗️');
+    bsWorkerSpeichern(Object.assign({}, bau, { beendet:false }), bau).then(ok => { if (ok) { renderBaustatusKW(); toast('Wieder aktiv', bau.name, '🏗️'); } });
   }
 }
 
