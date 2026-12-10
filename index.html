@@ -494,7 +494,7 @@
       </div>
       <div style="margin-bottom:14px;">
         <label style="font-size:12px;color:var(--muted,#8a8f98);display:block;margin-bottom:4px;">PIN eingeben</label>
-        <input type="password" id="login-pin" maxlength="4" inputmode="numeric" style="width:100%;padding:10px;font-size:20px;text-align:center;letter-spacing:8px;" placeholder="••••">
+        <input type="password" id="login-pin" maxlength="12" inputmode="numeric" style="width:100%;padding:10px;font-size:20px;text-align:center;letter-spacing:8px;" placeholder="••••">
       </div>
       <div id="login-error" style="color:#dc2626;font-size:12px;margin-bottom:10px;display:none;"></div>
       <button class="btn btn-primary" style="width:100%;padding:10px;font-size:14px;" onclick="doLogin()">Login</button>
@@ -2856,8 +2856,8 @@ async function doLogin() {
   const name = (document.getElementById('login-name')?.value || '').trim();
   const pin = (document.getElementById('login-pin')?.value || '').trim();
   errEl.style.display = 'none';
-  if (!name || !/^\d{4}$/.test(pin)) {
-    errEl.textContent = 'Bitte Name und 4-stelligen PIN eingeben';
+  if (!name || !/^(\d{4}|\d{8,12})$/.test(pin)) {
+    errEl.textContent = 'Bitte Name und PIN (4 oder 8 bis 12 Ziffern) eingeben';
     errEl.style.display = 'block';
     return;
   }
@@ -3615,7 +3615,7 @@ async function bzAnmelden(source = 'meldungen') {
   const suffix = source === 'rapporte' ? '-rapport' : '';
   const name = (document.getElementById('bz' + suffix + '-login-name')?.value || '').trim();
   const pin = document.getElementById('bz' + suffix + '-login-pin')?.value || '';
-  if (!name || !/^\d{4}$/.test(pin)) { bzMeldung = 'Bitte Name und 4-stelligen PIN eingeben.'; return bzRender(); }
+  if (!name || !/^(\d{4}|\d{8,12})$/.test(pin)) { bzMeldung = 'Bitte Name und PIN (4 oder 8 bis 12 Ziffern) eingeben.'; return bzRender(); }
   try {
     const r = await bzCall('POST', '/app/office/anmelden', { name, pin });
     bzSession = { token: r.officeSession, name };
@@ -3736,7 +3736,7 @@ function bzRender() {
       <div style="font-weight:700;font-size:14px;margin-bottom:8px">Büro-Anmeldung für Rapporte und Meldungen</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Name und PIN wie bei der Anmeldung. Die Prüfung erfolgt auf dem Server.</div>
       <input type="text" id="bz-login-name" placeholder="Name" style="margin-bottom:6px">
-      <input type="password" id="bz-login-pin" maxlength="4" inputmode="numeric" placeholder="PIN" style="margin-bottom:6px">
+      <input type="password" id="bz-login-pin" maxlength="12" inputmode="numeric" placeholder="PIN" style="margin-bottom:6px">
       <button class="btn btn-primary" onclick="bzAnmelden()">Anmelden</button>
       ${bzMeldung ? `<div style="font-size:12px;color:var(--red);margin-top:8px">${bzEsc(bzMeldung)}</div>` : ''}`;
     return;
@@ -3864,7 +3864,8 @@ function todoFindeOffeneDublette(neu) {
   )) || null;
 }
 // Zentrale Anlage: Rückgabe {status:'neu'|'dublette'|'meldung', todo}
-function todoErstellen(daten, opts) {
+// Zentrale Anlage. Rückgabe {status:'neu'|'dublette'|'meldung'|'fehler', todo}. Die Anlage geht nur über den Büro-Worker.
+async function todoErstellen(daten, opts) {
   opts = opts || {};
   if (!state.todos) state.todos = [];
   const t = Object.assign({
@@ -3878,8 +3879,15 @@ function todoErstellen(daten, opts) {
   if (!opts.ausdruecklich && todoIstReineMeldung(t)) return { status:'meldung', todo:null };
   const dup = todoFindeOffeneDublette(t);
   if (dup) return { status:'dublette', todo:dup };
-  state.todos.push(t);
-  return { status:'neu', todo:t };
+  const res = await bueroAendern('todos', [{ typ:'anlegen', daten: {
+    text: String(t.text||''), zustaendig: t.zustaendig||'–', notiz: t.notiz||'', bsId: t.bsId ?? null,
+    kind: t.kind === 'audit' ? 'audit' : 'arbeit', priority: todoPrioritaetAusText(t.text),
+    dueDate: t.dueDate||null, dueTime: t.dueTime||null, quelle: t.quelle||null, schluessel: t.schluessel||null
+  } }]);
+  if (!res.ok) { await todoBueroErgebnis(res, ''); return { status:'fehler', todo:null, error: res.error }; }
+  await todoNeuLaden();
+  const neuId = res.data?.betroffeneIds?.[0];
+  return { status:'neu', todo: (state.todos||[]).find(x => String(x.id) === String(neuId)) || null };
 }
 
 // ── Bereinigung bestehender Einträge (reversibel) ──
@@ -14149,19 +14157,14 @@ function gptFindSite(a){
 }
 // dueDate/dueTime optional (Fälligkeit), kind unterscheidet 'arbeit' (vom
 // Benutzer verlangte Aufgabe) von 'audit' (automatisches Änderungsprotokoll).
-function gptTodo(text,responsible,bsId,source='GPT',dueDate,dueTime,kind,opts){
-  const r=todoErstellen({text,bsId:bsId||null,zustaendig:responsible||'–',quelle:source,erstelltDurch:gptActor().name,erstelltVon:gptActor().name,dueDate:dueDate||null,dueTime:dueTime||null,kind:kind||'arbeit'}, opts);
-  if(r && r.status==='neu' && r.todo){
-    const p=todoPrioritaetAusText(text), now=new Date().toISOString(); r.todo.priority=p;
-    r.todo.wf={status:'open',seenBy:{},processingBy:null,processingAt:null,completedBy:null,completedAt:null,closedBy:null,closedAt:null,push:p?{requestedAt:now,sentAt:null}:{}};
-  }
-  return r;
+async function gptTodo(text,responsible,bsId,source='GPT',dueDate,dueTime,kind,opts){
+  return await todoErstellen({text,bsId:bsId||null,zustaendig:responsible||'–',quelle:source,erstelltDurch:gptActor().name,erstelltVon:gptActor().name,dueDate:dueDate||null,dueTime:dueTime||null,kind:kind||'arbeit'}, opts);
 }
 // Änderungsprotokoll wird NICHT mehr als To-do gespeichert (reine Meldung).
 // Die ausgeführte Änderung erscheint weiterhin in der Chat-Antwort (applied).
 function gptAudit(text,bsId){ console.info('[GPT-Änderung]', text, bsId ?? ''); }
 // Eine konkrete Abklärung je Baustelle für fehlende Adresse/Startzeit (keine Dubletten).
-function gptAbklaerungBaustelle(site){
+async function gptAbklaerungBaustelle(site){
   if(!site) return null;
   const fehlend=[];
   if(!String(site.adresse||'').trim()) fehlend.push('Adresse');
@@ -14412,7 +14415,7 @@ async function gptExecuteActions(actions,originalMessage){
         f.service.push({id:Date.now()+Math.floor(Math.random()*1000),typ:'reminder',datum:a.date,km:'',beschreibung:beschr,kosten:'',reminderDate:a.date,reminderKm:'',erstelltDurch:gptActor().name,quelle:'GPT'});
         const auditText='Fahrzeug '+(f.name||f.schild)+' – Garagentermin '+a.date+(a.time?' '+a.time:'')+(beschr&&beschr!=='Garagentermin'?' – '+beschr:'');
         // Fahrzeugservice = konkrete betriebliche Aufgabe -> To-do mit Fälligkeit (ohne Dubletten)
-        gptTodo(auditText,gptActor().name,null,'GPT-Fahrzeugservice',a.date,gptNormTime(a.time),'arbeit',{schluessel:'fahrzeugservice:'+f.id+':'+a.date});
+        await gptTodo(auditText,gptActor().name,null,'GPT-Fahrzeugservice',a.date,gptNormTime(a.time),'arbeit',{schluessel:'fahrzeugservice:'+f.id+':'+a.date});
         auditedTextsThisBatch.push(gptNorm(auditText));
         applied.push('Garagentermin für '+(f.name||f.schild)+' am '+a.date+' eingetragen');
 
@@ -14430,7 +14433,7 @@ async function gptExecuteActions(actions,originalMessage){
         }
         if(gptStatusMatches(GPT_AMBIGUOUS_STATUSES,absence)){
           // Tatsächlich ungeklärte Verfügbarkeit -> eine Abklärung je Mitarbeiter+Tag
-          const r=gptTodo('Verfügbarkeit klären: '+empName+' am '+a.date+' (Status "'+absence+'") – geplant: '+site.name,gptActor().name,site.id,'GPT-Abklärung',null,null,'arbeit',{schluessel:'abklaerung:verfuegbarkeit:'+emp.id+':'+a.date});
+          const r=await gptTodo('Verfügbarkeit klären: '+empName+' am '+a.date+' (Status "'+absence+'") – geplant: '+site.name,gptActor().name,site.id,'GPT-Abklärung',null,null,'arbeit',{schluessel:'abklaerung:verfuegbarkeit:'+emp.id+':'+a.date});
           if(r.status==='neu') abklaerungenNeu++;
           throw new Error('Status "'+absence+'" für '+empName+' am '+a.date+' ist unklar – bitte zuerst klären'+(r.status==='neu'?' (Abklärung als To-do angelegt)':''));
         }
@@ -14539,7 +14542,7 @@ async function gptExecuteActions(actions,originalMessage){
           // Echte Abklärung (programmatisch, nicht wortbasiert): weder Einsatz
           // noch Baustelle haben eine Startzeit -> höchstens EIN To-do je Baustelle+Tag.
           if(!startzeit && !String(site.startzeit||'').trim()){
-            const r=gptTodo('Abklärung Startzeit: '+site.name+' am '+a.date+' – keine Startzeit hinterlegt',gptActor().name,site.id,'GPT-Abklärung',null,null,'arbeit',{schluessel:'abklaerung:startzeit:'+site.id+':'+a.date});
+            const r=await gptTodo('Abklärung Startzeit: '+site.name+' am '+a.date+' – keine Startzeit hinterlegt',gptActor().name,site.id,'GPT-Abklärung',null,null,'arbeit',{schluessel:'abklaerung:startzeit:'+site.id+':'+a.date});
             if(r.status==='neu') abklaerungenNeu++;
             applied.push('Hinweis: Startzeit '+empName+' für '+site.name+' am '+a.date+' noch offen'+(r.status==='neu'?' – Abklärung als To-do angelegt.':'.'));
           }
@@ -14658,7 +14661,7 @@ async function gptExecuteActions(actions,originalMessage){
             // Duplikat-Schutz: gleiche Kombination (Baustelle + exakt gleicher
             // Konflikttext) nicht erneut anlegen, auch wenn bereits erledigt.
             const dupExists=(state.todos||[]).some(t=>String(t.bsId)===String(site.id) && gptNorm(t.text)===gptNorm(konfliktText));
-            if(!dupExists) gptTodo(konfliktText, gptActor().name, site.id, 'GPT-Konflikt', null, null, 'arbeit');
+            if(!dupExists) await gptTodo(konfliktText, gptActor().name, site.id, 'GPT-Konflikt', null, null, 'arbeit');
             umdispoKonflikte.forEach(k=>applied.push('⚠️ Konflikt bei Umdisposition '+site.name+': '+k+' – manuell prüfen'));
           }
         }
@@ -14676,7 +14679,7 @@ async function gptExecuteActions(actions,originalMessage){
         if(!state.baustellen)state.baustellen=[]; state.baustellen.push(site);
         const auditText='Baustelle erstellt: '+name+(a.date?' – '+a.date:'');
         gptAudit(auditText,id); auditedTextsThisBatch.push(gptNorm(auditText));
-        if(gptAbklaerungBaustelle(site)?.status==='neu') abklaerungenNeu++;
+        if((await gptAbklaerungBaustelle(site))?.status==='neu') abklaerungenNeu++;
         applied.push('Baustelle '+name+' erstellt');
 
       } else if(a.type==='update_todo'){
@@ -14738,7 +14741,7 @@ async function gptExecuteActions(actions,originalMessage){
     if(!requestedTodo) continue;
     const site=gptFindSite(a);
     const dueDate=gptNormDate(a.due_date), dueTime=gptNormTime(a.due_time);
-    const r=gptTodo(text,a.responsible||gptActor().name,site?.id||null,'GPT-To-do',dueDate,dueTime,'arbeit',{ausdruecklich:requestedTodo});
+    const r=await gptTodo(text,a.responsible||gptActor().name,site?.id||null,'GPT-To-do',dueDate,dueTime,'arbeit',{ausdruecklich:requestedTodo});
     if(r.status==='neu') applied.push('To-do erstellt: '+text+(dueDate?' (fällig '+dueDate+(dueTime?' '+dueTime:'')+')':''));
     else if(r.status==='dublette') applied.push('To-do bereits offen: '+text);
   }
