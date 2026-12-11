@@ -8384,7 +8384,8 @@ async function saveZelleWorker(){
   if(wpSelStatus&&wpCurrentMaId){ planBlockiert('Statuseinträge sind noch nicht über den Worker angebunden. Nichts wurde geändert.'); return closeZellModal(); }
   if(!(wpCurrentBsId&&wpCurrentMaId)) return closeZellModal();
   const note=document.getElementById('zell-notiz').value.trim();
-  if(wpCurrentEditKey){
+  // Leere Zellen tragen ebenfalls einen data-key: Bearbeiten nur, wenn dieser Einsatz tatsächlich existiert.
+  if(wpCurrentEditKey&&(state.plan&&state.plan[wpCurrentDatum]||{})[wpCurrentEditKey]){
     const prev=(state.plan&&state.plan[wpCurrentDatum]||{})[wpCurrentEditKey];
     if(!prev){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
     if(!confirm('Einsatz am '+wpCurrentDatum+' ändern und speichern?')) return;
