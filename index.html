@@ -7627,6 +7627,7 @@ function renderWochenplan() {
       const tMaId=maIdValue(el.dataset.ma)||0;
       if(!tDs || !tMaId) return;
       if(s.key===tKey && s.ds===tDs) return;
+      if (bzSession) { planVerschiebenWorker(s, tKey, tDs, tMaId); return; }
       if(!state.plan) state.plan={};
       if(!state.plan[s.ds]) state.plan[s.ds]={};
       if(!state.plan[tDs])  state.plan[tDs]={};
@@ -8338,7 +8339,81 @@ function setZellStatus(status) {
 }
 
 
+// ── F5: Wochenplanung über den Planungsweg des Workers (/app/admin/planning/edit|create). Kein Plan-Schreibweg über save().
+function planNeueRequestId(){ const b=new Uint8Array(12); crypto.getRandomValues(b); return 'req-'+Array.from(b,x=>x.toString(16).padStart(2,'0')).join(''); }
+function planKanonEintrag(e){ return JSON.stringify(Object.keys(e).sort().reduce((o,k)=>{o[k]=e[k];return o;},{})); }
+// Gesehene Einsätze eines Monteurs an einem Tag (Versionsschutz für Neuanlage, gleiche Form wie der Server).
+function planErwarteteKeys(mid, datum){
+  const tag=(state.plan&&state.plan[datum])||{};
+  return Object.entries(tag).filter(([k,e])=>e&&typeof e==='object'&&e.bsId!=null&&/^ma/.test(k)&&String(e.maId??'')===String(mid))
+    .map(([k,e])=>k+'|'+planKanonEintrag(e)).sort();
+}
+function planFehlerText(code, status){
+  if(code==='source_changed'||code==='version_conflict') return 'Der Plan wurde inzwischen geändert. Bitte neu laden und erneut prüfen.';
+  if(code==='destination_occupied') return 'Das Ziel ist bereits belegt.';
+  if(code==='doppelte_baustelle') return 'Diese Baustelle ist an diesem Tag bereits eingeplant.';
+  if(code==='dependent_slots') return 'Der Einsatz hat weitere Einsätze an diesem Tag. Zuerst diese entfernen.';
+  if(code==='zeit_fehlt'||code==='zeit_ungueltig'||code==='zeitkonflikt') return 'Zeiten des Tagesplans fehlen oder widersprechen sich.';
+  if(code==='plan_save_unconfirmed') return 'Der Plan konnte nicht bestätigt werden. Nichts gilt als gespeichert.';
+  return 'Nicht gespeichert ('+(code||status)+').';
+}
+async function planAnfrage(pfad, body){
+  if(!bzSession||!bzSession.token) return {ok:false, sitzung:true};
+  let antwort, daten=null;
+  try{
+    antwort=await lagertoolSichererFetch(BZ_WORKER+pfad,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+bzSession.token},body:JSON.stringify(body)});
+    daten=await antwort.json().catch(()=>null);
+  }catch(e){ return {ok:false, error:'Keine Bestätigung vom Server. Nichts gespeichert, bitte erneut versuchen.'}; }
+  if(antwort.ok&&daten&&daten.ok===true) return {ok:true, data:daten};
+  if(antwort.status===401||(antwort.status===403&&daten?.error==='auth_typ_nicht_erlaubt')) return {ok:false, sitzung:true};
+  if(antwort.status===404) return {ok:false, error:'Die Wochenplanung ist in dieser Instanz nicht aktiv. Nichts gespeichert.'};
+  return {ok:false, konflikt:antwort.status===409, error:planFehlerText(daten?.error, antwort.status)};
+}
+// Schreibt einen Planvorgang. true bei bestätigtem Erfolg; danach Serverstand neu laden.
+async function planBearbeiten(aktion, body, okText){
+  const res=await planAnfrage(aktion==='create'?'/app/admin/planning/create':'/app/admin/planning/edit', body);
+  if(res.sitzung){ officeSitzungAbgelaufen(); return false; }
+  if(res.ok){ await bsNeuLaden(); if(okText) toast('Plan', okText, '✅'); return true; }
+  if(res.konflikt) await bsNeuLaden();
+  toast('Plan nicht gespeichert', res.error||'Fehler', '⛔');
+  return false;
+}
+function planBlockiert(text){ toast('Nicht gespeichert', text, '⛔'); }
+async function saveZelleWorker(){
+  if(!wpCurrentDatum) return closeZellModal();
+  if(wpSelStatus&&wpCurrentMaId){ planBlockiert('Statuseinträge sind noch nicht über den Worker angebunden. Nichts wurde geändert.'); return closeZellModal(); }
+  if(!(wpCurrentBsId&&wpCurrentMaId)) return closeZellModal();
+  const note=document.getElementById('zell-notiz').value.trim();
+  if(wpCurrentEditKey){
+    const prev=(state.plan&&state.plan[wpCurrentDatum]||{})[wpCurrentEditKey];
+    if(!prev){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
+    if(await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'update',date:wpCurrentDatum,key:wpCurrentEditKey,expectedEntry:prev,siteId:wpCurrentBsId,note,confirmation:true},'Gespeichert')) closeZellModal();
+    renderWochenplan();
+    return;
+  }
+  const bestehend=planErwarteteKeys(wpCurrentMaId,wpCurrentDatum);
+  if(await planBearbeiten('create',{requestId:planNeueRequestId(),date:wpCurrentDatum,employeeId:String(wpCurrentMaId),siteId:wpCurrentBsId,note,expectedKeys:bestehend,confirmation:true},'Eingeplant')) closeZellModal();
+  renderWochenplan();
+}
+async function clearZelleWorker(){
+  if(!wpCurrentDatum||!wpCurrentMaId) return closeZellModal();
+  if(!wpCurrentEditKey){ planBlockiert('Bitte den konkreten Einsatz öffnen, der entfernt werden soll. Nichts wurde gelöscht.'); return; }
+  const prev=(state.plan&&state.plan[wpCurrentDatum]||{})[wpCurrentEditKey];
+  if(!prev){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
+  if(await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'remove',date:wpCurrentDatum,key:wpCurrentEditKey,expectedEntry:prev,confirmation:true},'Entfernt')) closeZellModal();
+  renderWochenplan();
+}
+async function planVerschiebenWorker(s, tKey, tDs, tMaId){
+  const sE=state.plan&&state.plan[s.ds]&&state.plan[s.ds][s.key];
+  if(!sE){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
+  const tE=state.plan&&state.plan[tDs]&&state.plan[tDs][tKey];
+  if(tE&&tE.bsId){ planBlockiert('Tauschen von Einsätzen ist noch nicht über den Worker angebunden. Nichts wurde geändert.'); return; }
+  await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'move',date:s.ds,key:s.key,expectedEntry:sE,targetDate:tDs,targetEmployeeId:String(tMaId),targetSlot:1,confirmation:true},'Zugewiesen');
+  renderWochenplan();
+}
+
 function saveZelle() {
+  if (bzSession) return saveZelleWorker();
   if(!wpCurrentDatum) return closeZellModal();
   if(!state.plan) state.plan={};
   if(wpCurrentBsId && wpCurrentMaId) {
@@ -8386,6 +8461,7 @@ function saveZelle() {
 }
 
 function clearZelle() {
+  if (bzSession) return clearZelleWorker();
   if(!wpCurrentDatum||!wpCurrentMaId) return closeZellModal();
   const ds=wpCurrentDatum;
   if(state.plan[ds]){
