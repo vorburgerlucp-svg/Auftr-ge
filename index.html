@@ -8387,11 +8387,13 @@ async function saveZelleWorker(){
   if(wpCurrentEditKey){
     const prev=(state.plan&&state.plan[wpCurrentDatum]||{})[wpCurrentEditKey];
     if(!prev){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
+    if(!confirm('Einsatz am '+wpCurrentDatum+' ändern und speichern?')) return;
     if(await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'update',date:wpCurrentDatum,key:wpCurrentEditKey,expectedEntry:prev,siteId:wpCurrentBsId,note,confirmation:true},'Gespeichert')) closeZellModal();
     renderWochenplan();
     return;
   }
   const bestehend=planErwarteteKeys(wpCurrentMaId,wpCurrentDatum);
+  if(!confirm('Einsatz am '+wpCurrentDatum+' neu einplanen?')) return;
   if(await planBearbeiten('create',{requestId:planNeueRequestId(),date:wpCurrentDatum,employeeId:String(wpCurrentMaId),siteId:wpCurrentBsId,note,expectedKeys:bestehend,confirmation:true},'Eingeplant')) closeZellModal();
   renderWochenplan();
 }
@@ -8400,6 +8402,7 @@ async function clearZelleWorker(){
   if(!wpCurrentEditKey){ planBlockiert('Bitte den konkreten Einsatz öffnen, der entfernt werden soll. Nichts wurde gelöscht.'); return; }
   const prev=(state.plan&&state.plan[wpCurrentDatum]||{})[wpCurrentEditKey];
   if(!prev){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
+  if(!confirm('Einsatz am '+wpCurrentDatum+' wirklich entfernen?')) return;
   if(await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'remove',date:wpCurrentDatum,key:wpCurrentEditKey,expectedEntry:prev,confirmation:true},'Entfernt')) closeZellModal();
   renderWochenplan();
 }
@@ -8408,6 +8411,7 @@ async function planVerschiebenWorker(s, tKey, tDs, tMaId){
   if(!sE){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
   const tE=state.plan&&state.plan[tDs]&&state.plan[tDs][tKey];
   if(tE&&tE.bsId){ planBlockiert('Tauschen von Einsätzen ist noch nicht über den Worker angebunden. Nichts wurde geändert.'); return; }
+  if(!confirm('Einsatz von '+s.ds+' nach '+tDs+' verschieben?')) { renderWochenplan(); return; }
   await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'move',date:s.ds,key:s.key,expectedEntry:sE,targetDate:tDs,targetEmployeeId:String(tMaId),targetSlot:1,confirmation:true},'Zugewiesen');
   renderWochenplan();
 }
