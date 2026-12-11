@@ -1771,6 +1771,10 @@
       </div>
     </div>
 
+    <div style="display:flex;gap:10px;margin-bottom:12px">
+      <div><label>Beginn (optional)</label><input type="time" id="zell-start"></div>
+      <div><label>Ende (optional)</label><input type="time" id="zell-ende"></div>
+    </div>
     <div style="margin-bottom:12px">
       <label>Notiz (optional)</label>
       <input type="text" id="zell-notiz" placeholder="z.B. ab 10:00 Uhr">
@@ -1888,6 +1892,14 @@
         <div style="text-align:left">
           <div style="font-weight:700;font-size:13px">Einzelbuchung</div>
           <div style="font-size:11px;color:var(--muted)">Nur diesen Tag buchen / ändern</div>
+        </div>
+      </button>
+      <button class="btn btn-secondary" id="buchungs-weiterer-btn" style="justify-content:flex-start;gap:12px;padding:10px 14px"
+        onclick="buchungWeiterer()">
+        <span style="font-size:18px">➕</span>
+        <div style="text-align:left">
+          <div style="font-weight:700;font-size:13px">Weiterer Einsatz</div>
+          <div style="font-size:11px;color:var(--muted)">Zusätzlichen Einsatz am selben Tag anlegen (eigene Zeiten)</div>
         </div>
       </button>
       <button class="btn btn-secondary" style="justify-content:flex-start;gap:12px;padding:10px 14px"
@@ -7962,6 +7974,14 @@ function wpMaCellClick(maId, datum, key) {
       wpMoveSource=null; renderWochenplan(); return;
     }
     // Verschieben-Logik
+    // F5: Büro-Sitzung -> Umdisposition ausschließlich über den Planungsweg des Workers (move, Zielslot 1).
+    if (bzSession) {
+      const quelle = planEinzigerEinsatz(wpMoveSource.maId, wpMoveSource.datum);
+      wpMoveSource = null;
+      if (quelle.fehler) { planBlockiert(quelle.fehler); renderWochenplan(); return; }
+      planVerschiebenWorker({ ds: quelle.datum, key: quelle.key }, '', datum, maId);
+      return;
+    }
     let srcRk=null;
     for(const bs of (state.baustellen||[])){
       for(let p=0;p<(bs.positionen||1);p++){
@@ -8121,6 +8141,7 @@ function wpMaOpenModal(maId, datum, key) {
     (m?.vorname||'')+(m?.nachname?' '+m.nachname:'')+' · '+TG[d.getDay()]+' '+fmtDE(d);
   document.getElementById('zell-notiz').value='';
   document.getElementById('zell-monteur-wrap').style.display='none';
+  { const e0=(state.plan&&state.plan[datum]||{})[key||'']||{}; document.getElementById('zell-start').value=e0.startzeit||''; document.getElementById('zell-ende').value=e0.endzeit||''; }
 
   if(wpCurrentEditKey && state.plan[datum]?.[wpCurrentEditKey]){
     // NEU: konkreten, über die Zelle ausgewählten Einsatz direkt vorbelegen
@@ -8361,12 +8382,13 @@ async function planAnfrage(pfad, body){
   if(!bzSession||!bzSession.token) return {ok:false, sitzung:true};
   let antwort, daten=null;
   try{
-    antwort=await lagertoolSichererFetch(BZ_WORKER+pfad,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+bzSession.token},body:JSON.stringify(body)});
+    antwort=await lagertoolSichererFetch(BZ_WORKER+pfad,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+bzSession.token,'X-Lagertool-Protokoll':'2'},body:JSON.stringify(body)});
     daten=await antwort.json().catch(()=>null);
   }catch(e){ return {ok:false, error:'Keine Bestätigung vom Server. Nichts gespeichert, bitte erneut versuchen.'}; }
   if(antwort.ok&&daten&&daten.ok===true) return {ok:true, data:daten};
   if(antwort.status===401||(antwort.status===403&&daten?.error==='auth_typ_nicht_erlaubt')) return {ok:false, sitzung:true};
   if(antwort.status===404) return {ok:false, error:'Die Wochenplanung ist in dieser Instanz nicht aktiv. Nichts gespeichert.'};
+  if(antwort.status===403 && daten?.error==='forbidden') return {ok:false, error:'Die Wochenplanung ist für dieses Konto nicht freigegeben. Nichts gespeichert.'};
   return {ok:false, konflikt:antwort.status===409, error:planFehlerText(daten?.error, antwort.status)};
 }
 // Schreibt einen Planvorgang. true bei bestätigtem Erfolg; danach Serverstand neu laden.
@@ -8379,6 +8401,7 @@ async function planBearbeiten(aktion, body, okText){
   return false;
 }
 function planBlockiert(text){ toast('Nicht gespeichert', text, '⛔'); }
+function zeitFeld(id){ const v=(document.getElementById(id)?.value||'').trim(); return v||null; }
 async function saveZelleWorker(){
   if(!wpCurrentDatum) return closeZellModal();
   if(wpSelStatus&&wpCurrentMaId){ planBlockiert('Statuseinträge sind noch nicht über den Worker angebunden. Nichts wurde geändert.'); return closeZellModal(); }
@@ -8389,13 +8412,13 @@ async function saveZelleWorker(){
     const prev=(state.plan&&state.plan[wpCurrentDatum]||{})[wpCurrentEditKey];
     if(!prev){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
     if(!confirm('Einsatz am '+wpCurrentDatum+' ändern und speichern?')) return;
-    if(await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'update',date:wpCurrentDatum,key:wpCurrentEditKey,expectedEntry:prev,siteId:wpCurrentBsId,note,confirmation:true},'Gespeichert')) closeZellModal();
+    if(await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'update',date:wpCurrentDatum,key:wpCurrentEditKey,expectedEntry:prev,siteId:wpCurrentBsId,note,startzeit:zeitFeld('zell-start'),endzeit:zeitFeld('zell-ende'),confirmation:true},'Gespeichert')) closeZellModal();
     renderWochenplan();
     return;
   }
   const bestehend=planErwarteteKeys(wpCurrentMaId,wpCurrentDatum);
   if(!confirm('Einsatz am '+wpCurrentDatum+' neu einplanen?')) return;
-  if(await planBearbeiten('create',{requestId:planNeueRequestId(),date:wpCurrentDatum,employeeId:String(wpCurrentMaId),siteId:wpCurrentBsId,note,expectedKeys:bestehend,confirmation:true},'Eingeplant')) closeZellModal();
+  if(await planBearbeiten('create',{requestId:planNeueRequestId(),date:wpCurrentDatum,employeeId:String(wpCurrentMaId),siteId:wpCurrentBsId,note,startzeit:zeitFeld('zell-start'),endzeit:zeitFeld('zell-ende'),expectedKeys:bestehend,confirmation:true},'Eingeplant')) closeZellModal();
   renderWochenplan();
 }
 async function clearZelleWorker(){
@@ -8406,6 +8429,14 @@ async function clearZelleWorker(){
   if(!confirm('Einsatz am '+wpCurrentDatum+' wirklich entfernen?')) return;
   if(await planBearbeiten('edit',{requestId:planNeueRequestId(),action:'remove',date:wpCurrentDatum,key:wpCurrentEditKey,expectedEntry:prev,confirmation:true},'Entfernt')) closeZellModal();
   renderWochenplan();
+}
+// Eindeutiger Server-Einsatz eines Monteurs an einem Tag (Schlüssel ma<id>_<datum>, ohne Status- und Hotel-Einträge).
+function planEinzigerEinsatz(mid, datum){
+  const tag=(state.plan&&state.plan[datum])||{};
+  const treffer=Object.entries(tag).filter(([k,e])=>e&&typeof e==='object'&&e.bsId!=null&&/^ma/.test(k)&&String(e.maId??'')===String(mid));
+  if(treffer.length===0) return {fehler:'Kein Einsatz an diesem Tag zum Verschieben. Nichts wurde geändert.'};
+  if(treffer.length>1) return {fehler:'Mehrere Einsätze an diesem Tag: bitte den gewünschten Einsatz einzeln per Zelle verschieben. Nichts wurde geändert.'};
+  return {datum, key:treffer[0][0]};
 }
 async function planVerschiebenWorker(s, tKey, tDs, tMaId){
   const sE=state.plan&&state.plan[s.ds]&&state.plan[s.ds][s.key];
@@ -11664,6 +11695,14 @@ function buchungEinzel() {
   const datum = document.getElementById('buchungs-menu-datum').value;
   const key   = document.getElementById('buchungs-menu-key').value || null;
   wpMaOpenModal(maId, datum, key);
+}
+
+// Zusätzlicher Einsatz: Modal ohne bestehenden Schlüssel (Anlegeweg mit expectedKeys und Server-Slot).
+function buchungWeiterer() {
+  document.getElementById('buchungs-menu').classList.remove('open');
+  const maId  = maIdValue(document.getElementById('buchungs-menu-maId').value);
+  const datum = document.getElementById('buchungs-menu-datum').value;
+  wpMaOpenModal(maId, datum, null);
 }
 
 function buchungBlock() {
