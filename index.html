@@ -3147,6 +3147,7 @@ function findStoredBiometricLogins() {
 }
 
 async function webauthnRegister(m) {
+  if (bzLegacyGesperrt()) return;
   return; // Biometrie ist in dieser Version deaktiviert (kein PIN im Browser)
   try {
     if (!istAdminUser(m)) throw new Error('KEIN_ZUGRIFF');
@@ -3958,6 +3959,7 @@ function todoBereinigungKandidaten() {
 }
 function todoBereinigungToggle() { todoBereinigungVorschau = !todoBereinigungVorschau; renderTodoPage(); }
 async function todoBereinigungAusfuehren() {
+  if (bzLegacyGesperrt()) return;
   const boxen = [...document.querySelectorAll('.todo-bereinigen-cb:checked')];
   const ids = new Set(boxen.map(b => b.dataset.id));
   if (!ids.size) return toast('Hinweis','Nichts ausgewählt','ℹ️');
@@ -3972,6 +3974,7 @@ async function todoBereinigungAusfuehren() {
   toast('Bereinigt', ids.size+' Meldung(en) aus der offenen Liste genommen', '🧹');
 }
 async function todoWiederherstellen(id) {
+  if (bzLegacyGesperrt()) return;
   const t = (state.todos||[]).find(x => String(x.id) === String(id));
   if (!t || !t.bereinigt) return;
   const alt = t.bereinigt;
@@ -4375,6 +4378,7 @@ function renderKatManager() {
 }
 
 function katMoveUp(id) {
+  if (bzLegacyGesperrt()) return;
   const sorted = [...state.kategorien].sort((a,b) => a.order - b.order);
   const idx = sorted.findIndex(k => k.id === id);
   if (idx <= 0) return;
@@ -4384,6 +4388,7 @@ function katMoveUp(id) {
 }
 
 function katMoveDown(id) {
+  if (bzLegacyGesperrt()) return;
   const sorted = [...state.kategorien].sort((a,b) => a.order - b.order);
   const idx = sorted.findIndex(k => k.id === id);
   if (idx < 0 || idx >= sorted.length - 1) return;
@@ -4393,6 +4398,7 @@ function katMoveDown(id) {
 }
 
 function katStartRename(id) {
+  if (bzLegacyGesperrt()) return;
   const k = state.kategorien.find(x => x.id === id);
   if (!k) return;
   const label = document.getElementById('kat-label-' + id);
@@ -4435,6 +4441,7 @@ function katStartRename(id) {
 }
 
 function katDelete(id) {
+  if (bzLegacyGesperrt()) return;
   if (!currentLoginUser?.entwickler) return toast('Zugriff verweigert', 'Nur für Entwickler', '🔒');
   const k = state.kategorien.find(x => x.id === id);
   if (!k) return;
@@ -4451,6 +4458,7 @@ function katDelete(id) {
 }
 
 function katAdd() {
+  if (bzLegacyGesperrt()) return;
   if (!currentLoginUser?.entwickler) return toast('Zugriff verweigert', 'Nur für Entwickler', '🔒');
   const input = document.getElementById('kat-new-name');
   const name = input?.value.trim();
@@ -4487,6 +4495,7 @@ function sortArtikelListe(list) {
 }
 
 function addArtikel() {
+  if (bzLegacyGesperrt()) return;
   const name = document.getElementById('art-name').value.trim();
   const bestand = parseInt(document.getElementById('art-bestand').value) || 0;
   if (!name) return toast('Fehler', 'Bitte Artikelname eingeben', '⚠️');
@@ -4507,12 +4516,14 @@ function addArtikel() {
 }
 
 function deleteArtikel(id) {
+  if (bzLegacyGesperrt()) return;
   if (!confirm('Artikel löschen?')) return;
   state.artikel = state.artikel.filter(a => a.id !== id);
   save(); renderAll();
 }
 
 function updateBestand(id, delta) {
+  if (bzLegacyGesperrt()) return;
   const a = state.artikel.find(x => x.id === id);
   if (!a) return;
   a.bestand = Math.max(0, a.bestand + delta);
@@ -4546,6 +4557,7 @@ function closeArtModal() {
 }
 
 function saveArtModal() {
+  if (bzLegacyGesperrt()) return;
   const id = parseInt(document.getElementById('art-modal-id').value);
   const a = state.artikel.find(x => x.id === id);
   if (!a) return;
@@ -4696,6 +4708,7 @@ function closeFzgModal() {
 // (Monteur-Picker im Fahrzeug-Modal: jetzt über universellen spOpen/spFilter)
 
 function saveFzgModal() {
+  if (bzLegacyGesperrt()) return;
   const name = document.getElementById('fzg-modal-name').value.trim();
   const monteur = document.getElementById('fzg-modal-monteur').value.trim();
   const monteurIdRaw = document.getElementById('fzg-modal-monteur-id').value;
@@ -5056,6 +5069,7 @@ function showFzgHistorie(fahrzeugId) {
 }
 
 function addFahrzeug() {
+  if (bzLegacyGesperrt()) return;
   const name = document.getElementById('fzg-name').value.trim();
   const monteur = document.getElementById('fzg-monteur').value.trim();
   if (!name || !monteur) return toast('Fehler', 'Bitte alle Felder ausfüllen', '⚠️');
@@ -5083,6 +5097,7 @@ function renderFzgSettings() {
 }
 
 function deleteFahrzeugById(id) {
+  if (bzLegacyGesperrt()) return;
   if (!confirm('Fahrzeug löschen?')) return;
   state.fahrzeuge = state.fahrzeuge.filter(f => f.id !== id);
   save(); renderAll();
@@ -5201,6 +5216,7 @@ function renderBestCart() {
 function removeFromCart(id) { toggleCart(id); }
 
 async function submitBestellung() {
+  if (bzLegacyGesperrt()) return;
   const selVal = document.getElementById('best-fahrzeug').value;
   if (!selVal) return toast('Fehler', 'Bitte Fahrzeug oder Monteur auswählen', '⚠️');
   if (!cart.length) return toast('Fehler', 'Warenkorb ist leer', '⚠️');
@@ -5336,6 +5352,7 @@ function renderOrderList(filter) {
 
 // Einzelne Artikel als geliefert markieren
 function teilLieferung(orderId) {
+  if (bzLegacyGesperrt()) return;
   const o = (state.orders||[]).find(x => x.id === orderId);
   if (!o) return;
   const items = o.items || [];
@@ -5617,6 +5634,7 @@ function renderJahresbericht() {
 }
 
 function bookRetour(key, artikelName, maxMenge) {
+  if (bzLegacyGesperrt()) return;
   if (!maxMenge || maxMenge <= 0) return toast('Info', 'Keine offene Menge zum Zurückbuchen', 'ℹ️');
   const input = prompt(`Wie viel von "${artikelName}" zurück ins Lager buchen? (max ${maxMenge})`, maxMenge);
   if (input === null) return;
@@ -5635,6 +5653,7 @@ function bookRetour(key, artikelName, maxMenge) {
 }
 
 function saveVerrechnung(key, val) {
+  if (bzLegacyGesperrt()) return;
   if (!state.verrechnungen) state.verrechnungen = {};
   state.verrechnungen[key] = val;
   save();
@@ -5642,6 +5661,7 @@ function saveVerrechnung(key, val) {
 }
 
 function addFreePos(pk, fzg) {
+  if (bzLegacyGesperrt()) return;
   if (!state.verrechnungsPos) state.verrechnungsPos = {};
   if (!state.verrechnungsPos[pk]) state.verrechnungsPos[pk] = [];
   state.verrechnungsPos[pk].push({ beschrieb: '', chf: '', status: 'offen' });
@@ -5650,6 +5670,7 @@ function addFreePos(pk, fzg) {
 }
 
 function saveFreePos(pk, idx, field, val) {
+  if (bzLegacyGesperrt()) return;
   if (!state.verrechnungsPos?.[pk]?.[idx]) return;
   state.verrechnungsPos[pk][idx][field] = val;
   save();
@@ -5657,6 +5678,7 @@ function saveFreePos(pk, idx, field, val) {
 }
 
 function deleteFreePos(pk, idx) {
+  if (bzLegacyGesperrt()) return;
   if (!state.verrechnungsPos?.[pk]) return;
   state.verrechnungsPos[pk].splice(idx, 1);
   save();
@@ -5665,6 +5687,7 @@ function deleteFreePos(pk, idx) {
 
 // ── Fahrzeug löschen ──
 function deleteFahrzeug() {
+  if (bzLegacyGesperrt()) return;
   const id = parseInt(document.getElementById('fzg-modal-id').value);
   const fzg = state.fahrzeuge.find(f => f.id === id);
   if (!fzg) return;
@@ -6080,6 +6103,7 @@ function cancelAbmeldung() {
 }
 
 function confirmAbmeldung() {
+  if (bzLegacyGesperrt()) return;
   const id = maIdValue(document.getElementById('ma-modal-id').value);
   const m = (state.mitarbeiter||[]).find(x => x.id === id);
   if (!m) return;
@@ -6109,6 +6133,7 @@ function confirmAbmeldung() {
 }
 
 function reaktiviereMa() {
+  if (bzLegacyGesperrt()) return;
   const id = maIdValue(document.getElementById('ma-modal-id').value);
   const m = (state.mitarbeiter||[]).find(x => x.id === id);
   if (!m) return;
@@ -6463,6 +6488,7 @@ function renderSchluesselUebersicht() {
   tab.innerHTML = h + '</tbody></table></div>';
 }
 async function schluesselZuordnen(uIdx) {
+  if (bzLegacyGesperrt()) return;
   if (!(currentLoginUser?.admin || currentLoginUser?.entwickler)) return toast('Zugriff verweigert', 'Nur für Personalverantwortliche', '🔒');
   const u = (state.schluesselUngeklaert || [])[uIdx]; if (!u) return;
   const maId = document.getElementById('schl-zuordnen-' + uIdx)?.value;
@@ -6545,6 +6571,7 @@ function schluesselImportVorschau() {
   box.innerHTML = h;
 }
 async function schluesselImportAusfuehren() {
+  if (bzLegacyGesperrt()) return;
   if (!schlImportDaten) return;
   const gewaehlt = new Set([...document.querySelectorAll('.schl-import-cb:checked')].map(c => Number(c.dataset.i)));
   const backupMa = JSON.stringify(state.mitarbeiter || []), backupU = JSON.stringify(state.schluesselUngeklaert || null);
@@ -6576,6 +6603,7 @@ async function schluesselImportAusfuehren() {
 }
 
 function saveMaModal() {
+  if (bzLegacyGesperrt()) return;
   const vorname = document.getElementById('ma-vorname').value.trim();
   const nachname = document.getElementById('ma-nachname').value.trim();
   if (!vorname || !nachname) return toast('Fehler', 'Vor- und Nachname erforderlich', '⚠️');
@@ -6728,6 +6756,7 @@ function showMaAuswertung() {
 }
 
 function deleteMa() {
+  if (bzLegacyGesperrt()) return;
   const id = maIdValue(document.getElementById('ma-modal-id').value);
   if (!confirm('Mitarbeiter löschen?')) return;
   state.mitarbeiter = state.mitarbeiter.filter(m => m.id !== id);
@@ -6867,6 +6896,7 @@ function getWzSummary(f) {
 
 // ── WERKZEUG (separater Tab - Gesamtübersicht) ─────────
 function addWerkzeug() {
+  if (bzLegacyGesperrt()) return;
   const name = document.getElementById('wz-name').value.trim();
   const fzgId = parseInt(document.getElementById('wz-fahrzeug').value);
   if (!name || !fzgId) return toast('Fehler', 'Name und Fahrzeug pflichtfeld', '⚠️');
@@ -7123,6 +7153,7 @@ function wzEdit(id) {
 }
 
 function wzEditSpeichern(id) {
+  if (bzLegacyGesperrt()) return;
   const w = state.werkzeug.find(x => x.id === id);
   if (!w) return;
   const name = document.getElementById('wz-edit-name').value.trim();
@@ -7140,6 +7171,7 @@ function wzEditSpeichern(id) {
 }
 
 function wzLoeschen(id) {
+  if (bzLegacyGesperrt()) return;
   const w = state.werkzeug.find(x => x.id === id);
   if (!w) return;
   if (!confirm(`"${w.name}" wirklich löschen?`)) return;
@@ -7178,6 +7210,7 @@ function closePopup() {
 }
 
 function bestaetigenRueckgabe() {
+  if (bzLegacyGesperrt()) return;
   if (pendingRueckgabe) {
     pendingRueckgabe.historie.push({ datum: new Date().toLocaleDateString('de-CH'), aktion: 'Im Lager abgeholt', info: '' });
     save(); renderWerkzeugPage();
@@ -7640,6 +7673,7 @@ function renderWochenplan() {
       if(!tDs || !tMaId) return;
       if(s.key===tKey && s.ds===tDs) return;
       if (bzSession) { planVerschiebenWorker(s, tKey, tDs, tMaId); return; }
+      if (bzLegacyGesperrt()) return;
       if(!state.plan) state.plan={};
       if(!state.plan[s.ds]) state.plan[s.ds]={};
       if(!state.plan[tDs])  state.plan[tDs]={};
@@ -7674,6 +7708,7 @@ function renderWochenplan() {
 
 // ── FAHRZEUG WECHSEL IM WOCHENPLAN ─────────────────────
 function wpFzgEdit(maId, ev) {
+  if (bzLegacyGesperrt()) return;
   ev.stopPropagation();
   const existing = document.getElementById('fzg-popup');
   if (existing) { existing.remove(); return; }
@@ -7767,6 +7802,7 @@ function wpFzgEdit(maId, ev) {
 
 // ── ABFAHRTSZEIT INLINE EDIT ───────────────────────────
 function wpAbfahrtEdit(maId, ev) {
+  if (bzLegacyGesperrt()) return;
   ev.stopPropagation();
   // Baustelle des Folgetags (gleiche Logik wie Anzeige)
   wpInit();
@@ -7883,6 +7919,7 @@ function wpSwapClick(maId) {
   const maA = wpSwapSource.maId;
   const maB = maId;
   if (bzSession) return wpTauschWorker(maA, maB);
+  if (bzLegacyGesperrt()) return;
 
   // Alle 7 Tage der aktuellen Woche
   const allDates = [];
@@ -7992,6 +8029,7 @@ function wpMaCellClick(maId, datum, key) {
       planVerschiebenWorker({ ds: quelle.datum, key: quelle.key }, '', datum, maId);
       return;
     }
+    if (bzLegacyGesperrt()) { wpMoveSource = null; renderWochenplan(); return; }
     let srcRk=null;
     for(const bs of (state.baustellen||[])){
       for(let p=0;p<(bs.positionen||1);p++){
@@ -8415,6 +8453,35 @@ async function planAktion(pfad, body, okText){
   return false;
 }
 function planBlockiert(text){ toast('Nicht gespeichert', text, '⛔'); }
+// P0 (fail-closed): Schreibvorgänge ohne Worker-Anbindung brechen VOR jeder lokalen Änderung ab.
+// Nicht vom Sitzungszustand abhängig: auch ohne oder mit abgelaufener Büro-Sitzung wird nichts verändert.
+function bzLegacyGesperrt(){
+  toast('Nicht gespeichert', 'Dieser Vorgang ist noch nicht über den Worker angebunden. Nichts wurde geändert.', '⛔');
+  return true;
+}
+// Mehrere Planeinträge als geprüfte Differenz über /app/admin/planning/apply (Vorzustand je Eintrag, Compare-and-Set).
+// true nur wenn alle Einträge übernommen wurden. Bei Teilablehnung wird der Serverstand neu geladen.
+async function planApplyWorker(aenderungen, okText){
+  if(!aenderungen.length){ toast('Plan','Keine Änderung nötig','ℹ️'); return true; }
+  if(aenderungen.length>200){ planBlockiert('Zu viele Einträge in einem Schritt ('+aenderungen.length+'). Bitte den Zeitraum verkleinern. Nichts wurde geändert.'); return false; }
+  const res=await planAnfrage('/app/admin/planning/apply',{requestId:planNeueRequestId(),changes:aenderungen});
+  if(res.sitzung){ officeSitzungAbgelaufen(); return false; }
+  if(res.ok){
+    const erg=Array.isArray(res.data?.results)?res.data.results:[];
+    const abgelehnt=erg.filter(r=>r.status==='rejected');
+    await bsNeuLaden();
+    if(abgelehnt.length||erg.length<aenderungen.length){
+      const gruende=[...new Set(abgelehnt.map(r=>planFehlerText(r.grund,409)))].join(' ');
+      toast('Plan teilweise nicht gespeichert', (erg.length-abgelehnt.length)+' übernommen, '+abgelehnt.length+' abgelehnt. '+gruende+' Der Plan wurde neu geladen.', '⚠️');
+      return false;
+    }
+    if(okText) toast('Plan', okText, '✅');
+    return true;
+  }
+  if(res.konflikt) await bsNeuLaden();
+  toast('Plan nicht gespeichert', res.error||'Fehler', '⛔');
+  return false;
+}
 function zeitFeld(id){ const v=(document.getElementById(id)?.value||'').trim(); return v||null; }
 async function saveZelleWorker(){
   if(!wpCurrentDatum) return closeZellModal();
@@ -8478,6 +8545,7 @@ async function planVerschiebenWorker(s, tKey, tDs, tMaId){
 
 function saveZelle() {
   if (bzSession) return saveZelleWorker();
+  if (bzLegacyGesperrt()) return;
   if(!wpCurrentDatum) return closeZellModal();
   if(!state.plan) state.plan={};
   if(wpCurrentBsId && wpCurrentMaId) {
@@ -8526,6 +8594,7 @@ function saveZelle() {
 
 function clearZelle() {
   if (bzSession) return clearZelleWorker();
+  if (bzLegacyGesperrt()) return;
   if(!wpCurrentDatum||!wpCurrentMaId) return closeZellModal();
   const ds=wpCurrentDatum;
   if(state.plan[ds]){
@@ -9297,6 +9366,7 @@ function excelBestandErgebnisText(r) {
   return zahlen;
 }
 async function excelBestandReparieren(opts) {
+  if (bzLegacyGesperrt()) return;
   opts = opts || {};
   if (!lagertoolDarfSchreiben()) return { ok: false, status: 'nicht-geschrieben', grund: 'Keine Schreibberechtigung' };
   if (!(currentLoginUser?.admin || currentLoginUser?.entwickler)) return { ok: false, status: 'nicht-geschrieben', grund: 'Nur für Admin/Entwickler' };
@@ -9333,6 +9403,7 @@ function excelRuecknahmeAnwenden(st, sich) {
   return { geaendert: n > 0, zurueck: n, konflikte, erwRuecknahme: erw };
 }
 async function excelBestandRuecknahme(sicherung) {
+  if (bzLegacyGesperrt()) return;
   if (!lagertoolDarfSchreiben() || !(currentLoginUser?.admin || currentLoginUser?.entwickler)) return { ok: false, status: 'nicht-geschrieben', grund: 'Keine Berechtigung' };
   if (!sicherung || !Array.isArray(sicherung.items)) return { ok: false, status: 'nicht-geschrieben', grund: 'Keine Sicherung vorhanden' };
   const r = await excelAtomarAendern(st => excelRuecknahmeAnwenden(st, sicherung), (R, res) => {
@@ -9588,6 +9659,7 @@ async function wpExcelRuecknahme() {
   toast('Rücknahme NICHT bestätigt', r.grund || r.status, '⛔');
 }
 async function wpExcelAktion(art) {
+  if (bzLegacyGesperrt()) return;
   if (!lagertoolDarfSchreiben()) return lagertoolSchreibsperre('excel-abgleich');
   if (!(currentLoginUser?.admin || currentLoginUser?.entwickler)) return toast('Zugriff verweigert', 'Nur für Admin/Entwickler', '🔒');
   // Läuft auf dem frischen Serverstand in einer Transaktion (kein Überschreiben paralleler Änderungen).
@@ -9782,6 +9854,7 @@ Gib für jede Zeile der Tabelle die Werte an. Leere Zellen als leeren String "".
 }
 
 function parseWochenplanExcel(rows) {
+  if (bzLegacyGesperrt()) return;
   if (!lagertoolDarfSchreiben()) return lagertoolSchreibsperre('excel-import');
   // 1. Header-Zeile finden (enthält "Montag", "Dienstag" etc.)
   let headerIdx = -1;
@@ -10762,6 +10835,7 @@ function deleteBaustelle() {
 }
 
 function deleteBaustelleById(id) {
+  if (bzLegacyGesperrt()) return;
   const bs = (state.baustellen||[]).find(b => b.id === id);
   if (!bs) return;
   const istAdmin = currentLoginUser?.admin || currentLoginUser?.entwickler;
@@ -11670,6 +11744,7 @@ async function saveBsModal() {
   data.notiz = bsNotizMitAufgebot(data.notiz, data);
   // F5: Über den Worker. Termin/Team/Dokumente sind dort gesperrt (bsWorkerSpeichern).
   if (bzSession) { const ok = await bsWorkerSpeichern(data, oldBs); if (ok) closeBsModal(); return; }
+  if (bzLegacyGesperrt()) return;
 
   // ── UMDISPOSITION (Priorität 4) ──────────────────────────
   const neueTeamIds = [...new Set([...(data.teamMonteurIds||[]), data.chefMonteurId].filter(Boolean))];
@@ -11710,19 +11785,6 @@ async function saveBsModal() {
   else if (!konflikte.length) toast('Baustelle gespeichert',name + (excelNach.verknuepft ? ' – ' + excelNach.verknuepft + ' Excel-Einträge verknüpft' : ''),'✅');
 }
 
-function deleteBs() {
-  const id=parseInt(document.getElementById('bs-modal-id').value);
-  const istAdmin = currentLoginUser?.admin || currentLoginUser?.entwickler;
-  const istLeiter = istLeiterUser();
-  if (!istAdmin && !istLeiter) {
-    return toast('Keine Berechtigung', 'Nur Admin/Leiter dürfen Baustellen löschen', '⛔');
-  }
-  if(!confirm('Baustelle löschen?')) return;
-  state.baustellen=state.baustellen.filter(b=>b.id!==id);
-  Object.keys(state.plan).forEach(d=>Object.keys(state.plan[d]||{}).forEach(k=>{if(state.plan[d][k]?.bsId===id) delete state.plan[d][k];}));
-  save(); closeBsModal(); renderWochenplan();
-}
-
 
 function buchungBearbeiten() {
   const bsId = window._buchungsMenuBsId;
@@ -11755,23 +11817,18 @@ function buchungBlock() {
   showBlockModal(maId, datum);
 }
 
-function buchungLoeschen() {
+async function buchungLoeschen() {
   document.getElementById('buchungs-menu').classList.remove('open');
   const maId  = maIdValue(document.getElementById('buchungs-menu-maId').value);
   const datum = document.getElementById('buchungs-menu-datum').value;
   const key   = document.getElementById('buchungs-menu-key').value;
-  // NEU: löscht gezielt NUR den konkret ausgewählten Einsatz/Status-Eintrag
-  // (wichtig bei mehreren gleichzeitigen Einsätzen desselben Mitarbeiters).
-  // Fallback (kein bekannter Key) entspricht dem bisherigen Verhalten.
-  if(key && state.plan?.[datum]?.[key]){
-    delete state.plan[datum][key];
-    save(); renderWochenplan();
-  } else if(state.plan?.[datum]){
-    Object.keys(state.plan[datum]).forEach(rk=>{
-      if(state.plan[datum][rk]?.maId===maId) delete state.plan[datum][rk];
-    });
-    save(); renderWochenplan();
-  }
+  const tag = (state.plan||{})[datum] || {};
+  // Gezielt nur der gewählte Einsatz/Status-Eintrag. Ohne bekannten Key: alle Einträge dieses Monteurs an diesem Tag.
+  const keys = (key && tag[key]) ? [key] : Object.keys(tag).filter(rk => tag[rk]?.maId === maId);
+  if (!keys.length) return renderWochenplan();
+  if (!confirm('Eintrag'+(keys.length>1?'e':'')+' am '+datum+' entfernen?')) return renderWochenplan();
+  await planApplyWorker(keys.map(rk => ({ date: datum, key: rk, expected: structuredClone(tag[rk]), value: null })), 'Eintrag entfernt');
+  renderWochenplan();
 }
 
 // ── DRAG & DROP ────────────────────────────────────────
@@ -11787,31 +11844,6 @@ function wpDragEnd(ev){
 }
 function wpDragOver(ev){ev.preventDefault();ev.currentTarget.classList.add('drag-over');}
 function wpDragLeave(ev){ev.currentTarget.classList.remove('drag-over');}
-function wpDrop(ev,tRk,tDs,tMaId,tBsId){
-  ev.preventDefault();
-  ev.currentTarget.classList.remove('drag-over');
-  if(!dragSrc) return;
-  const s=dragSrc; dragSrc=null;
-  if(s.rk===tRk&&s.ds===tDs) return;
-  if(!state.plan) state.plan={};
-  if(!state.plan[tDs]) state.plan[tDs]={};
-  const sE=state.plan[s.ds]?.[s.rk];
-  if(!sE) return;
-  const tE=state.plan[tDs]?.[tRk];
-  if(tE?.maId){
-    // Tauschen
-    state.plan[s.ds][s.rk]={...sE,maId:tE.maId};
-    state.plan[tDs][tRk]={...tE,maId:sE.maId};
-  } else {
-    // In leere Zelle: maId = Ziel-Monteur oder behalten
-    const nMa=maIdValue(tMaId)||sE.maId;
-    state.plan[tDs][tRk]={...sE,maId:nMa};
-    delete state.plan[s.ds][s.rk];
-  }
-  save(); renderWochenplan();
-  toast('Verschoben','','↔');
-}
-
 
 
 
@@ -11957,7 +11989,7 @@ function closeBlockModal() {
   blockSelBsId=null; blockSelStatus=null;
 }
 
-function saveBlock() {
+async function saveBlock() {
   const von   = document.getElementById('block-von').value;
   const bis   = document.getElementById('block-bis').value;
   const notiz = document.getElementById('block-notiz').value.trim();
@@ -11976,6 +12008,8 @@ function saveBlock() {
     const d=new Date(cur+'T12:00'); d.setDate(d.getDate()+1);
     cur=fmtDate(d);
   }
+  const plan = state.plan||{};
+  const aenderungen = [];
 
   if(blockSelBsId) {
     // Baustelle: Monteur-Felder auslesen
@@ -11995,17 +12029,19 @@ function saveBlock() {
     // Pro Tag: jeden gewählten Monteur in seine Position eintragen (Sa/So überspringen)
     tage.forEach(ds=>{
       const dObj = new Date(ds+'T12:00');
-      if (dObj.getDay() === 0 || dObj.getDay() === 6) return; // Sa+So frei
-      if(!state.plan[ds]) state.plan[ds]={};
-      maIds.forEach((maId,idx)=>{
-        const konflikt=Object.values(state.plan[ds]).some(e=>e.maId===maId && e.bsId && e.bsId!==blockSelBsId);
+      if (dObj.getDay() === 0 || dObj.getDay() === 6) return;
+      const tag = plan[ds]||{};
+      maIds.forEach(maId=>{
+        const konflikt=Object.values(tag).some(e=>e.maId===maId && e.bsId && e.bsId!==blockSelBsId);
         if(konflikt) return;
         const planKey='ma'+maId+'_'+ds;
-        state.plan[ds][planKey]={ maId, bsId:blockSelBsId, farbeHex:hex, notiz, ...planExcelMeta(ds, maId) };
+        aenderungen.push({ date:ds, key:planKey, expected: tag[planKey]?structuredClone(tag[planKey]):null,
+          value:{ maId, bsId:blockSelBsId, farbeHex:hex, notiz, ...planExcelMeta(ds, maId) } });
       });
     });
+    if(!aenderungen.length) return toast('Block','Keine Änderung: alle Tage belegt oder nur Wochenende','ℹ️');
+    if(!(await planApplyWorker(aenderungen, null))) return renderWochenplan();
 
-    save();
     const names=maIds.map(id=>{
       const m=(state.mitarbeiter||[]).find(m=>m.id===id);
       return m?m.vorname:'?';
@@ -12013,15 +12049,20 @@ function saveBlock() {
     toast('Block gespeichert', bs.name+' · '+names+' · '+tage.length+' Tage', '📅');
 
   } else {
-    // Status: einzelner Monteur
+    // Status: einzelner Monteur, Status-Eintrag je Werktag (gleiche Form wie Einzelstatus)
     const maId=maIdValue(document.getElementById('block-status-monteur-id').value);
     if(!maId) return toast('Fehler','Bitte Monteur wählen','⚠️');
     const hex=statusHex(blockSelStatus);
     tage.forEach(ds=>{
-      if (new Date(ds+'T12:00').getDay() === 0 || new Date(ds+'T12:00').getDay() === 6) return;
-      if(!state.plan[ds]) state.plan[ds]={};
+      const wd = new Date(ds+'T12:00').getDay();
+      if (wd === 0 || wd === 6) return;
+      const tag = plan[ds]||{};
+      const key='status_ma'+maId;
+      aenderungen.push({ date:ds, key, expected: tag[key]?structuredClone(tag[key]):null,
+        value:{ maId, status:blockSelStatus, farbeHex:hex, notiz } });
     });
-    save();
+    if(!aenderungen.length) return toast('Block','Keine Änderung: nur Wochenende gewählt','ℹ️');
+    if(!(await planApplyWorker(aenderungen, null))) return renderWochenplan();
     const ma=(state.mitarbeiter||[]).find(m=>m.id===maId);
     toast('Block gespeichert', (ma?.vorname||'')+' · '+blockSelStatus+' · '+tage.length+' Tage', '📅');
   }
@@ -12033,12 +12074,20 @@ function saveBlock() {
 
 
 // ── AUTO-ZUWEISUNG ──────────────────────────────────────
-function autoAssign() {
+async function autoAssign() {
   const baustellen = state.baustellen||[];
   const monteure   = (state.mitarbeiter||[]).filter(m=>m.vorname);
   if (!baustellen.length) return toast('Hinweis','Keine Baustellen vorhanden','⚠️');
-  if (!state.plan) state.plan={};
-
+  // Berechnung auf einer Kopie. Geschrieben wird nur die geprüfte Differenz über den Planungsweg.
+  const plan = structuredClone(state.plan||{});
+  const aenderungen = new Map();
+  const setze = (ds, key, value) => {
+    const k = ds+'|'+key;
+    const vorher = aenderungen.get(k);
+    const alt = (state.plan||{})[ds]?.[key];
+    const expected = vorher ? vorher.expected : (alt===undefined ? null : structuredClone(alt));
+    aenderungen.set(k, { date: ds, key, expected, value });
+  };
   let assigned=0;
 
   baustellen.forEach(bs => {
@@ -12047,7 +12096,6 @@ function autoAssign() {
     const hex = getHex(bs);
     const typ = bs.montageTyp||'';
 
-    // Alle Tage von–bis
     const tage=[];
     let cur=bs.von;
     while(cur<=bs.bis && tage.length<366){
@@ -12058,37 +12106,23 @@ function autoAssign() {
 
     // Pro Position: EINEN Monteur für ALLE Tage wählen
     for(let p=0; p<n; p++){
-
-      // Prüfe ob Position schon teilweise belegt → denselben Monteur weiterverwenden
-      let bereitsGewaehlterMaId = null;
-      for(const ds of tage){
-        const existing = Object.values(state.plan[ds]||{}).find(e=>e.bsId===bs.id && e.maId);
-        // Finde welcher Monteur bereits für diese Position (p) zugeteilt ist
-        // Da wir kein p mehr tracken: nimm den ersten freien Tag
-      }
-
-      // Finde alle Monteure die schon irgendwo an dieser Baustelle sind
       const bereitsAufBs = new Set();
       tage.forEach(ds=>{
-        Object.values(state.plan[ds]||{}).forEach(e=>{
+        Object.values(plan[ds]||{}).forEach(e=>{
           if(e.bsId===bs.id && e.maId) bereitsAufBs.add(e.maId);
         });
       });
-
-      // Wie viele Positionen sind schon belegt?
       if(bereitsAufBs.size >= p+1) continue; // diese Position schon besetzt
 
-      // Wähle einen neuen Monteur für diese Position
-      // Kandidaten: passende Fähigkeit, noch nicht auf dieser Baustelle
-      const tagsBelegtMap = {}; // maId → Anzahl belegter Tage insgesamt
+      const tagsBelegtMap = {};
       monteure.forEach(m=>{
         tagsBelegtMap[m.id] = tage.filter(ds=>
-          Object.values(state.plan[ds]||{}).some(e=>e.maId===m.id)
+          Object.values(plan[ds]||{}).some(e=>e.maId===m.id)
         ).length;
       });
 
       let kandidaten = monteure.filter(m=>{
-        if(bereitsAufBs.has(m.id)) return false; // schon auf dieser Baustelle
+        if(bereitsAufBs.has(m.id)) return false;
         if(!typ) return true;
         return (m.faehigkeiten||[]).includes(typ);
       });
@@ -12097,27 +12131,27 @@ function autoAssign() {
       }
       if(!kandidaten.length) continue;
 
-      // Bevorzuge Monteur mit wenigsten Gesamteinsätzen
       kandidaten.sort((a,b)=>(tagsBelegtMap[a.id]||0)-(tagsBelegtMap[b.id]||0));
       const gewaehlterMaId = kandidaten[0].id;
 
-      // Weise diesen Monteur für ALLE Tage dieser Baustelle ein
       tage.forEach(ds=>{
-        if(!state.plan[ds]) state.plan[ds]={};
+        if(!plan[ds]) plan[ds]={};
         const planKey='ma'+gewaehlterMaId+'_'+ds;
-        // Nur eintragen wenn Monteur an diesem Tag noch frei
-        const schonBelegt=Object.values(state.plan[ds]).some(e=>e.maId===gewaehlterMaId&&e.bsId!==bs.id);
-        if(!schonBelegt && !state.plan[ds][planKey]?.bsId){
-          state.plan[ds][planKey]={maId:gewaehlterMaId, bsId:bs.id, farbeHex:hex, notiz:'', ...planExcelMeta(ds, gewaehlterMaId)};
+        const schonBelegt=Object.values(plan[ds]).some(e=>e.maId===gewaehlterMaId&&e.bsId!==bs.id);
+        if(!schonBelegt && !plan[ds][planKey]?.bsId){
+          const value={maId:gewaehlterMaId, bsId:bs.id, farbeHex:hex, notiz:'', ...planExcelMeta(ds, gewaehlterMaId)};
+          plan[ds][planKey]=value;
+          setze(ds, planKey, value);
           assigned++;
         }
       });
     }
   });
 
-  save(); renderWochenplan();
-  if(assigned>0) toast('Auto-Zuweisung', assigned+' Tage zugewiesen','🤖');
-  else toast('Hinweis','Alle Positionen bereits besetzt','⚠️');
+  if (!aenderungen.size) { toast('Hinweis','Alle Positionen bereits besetzt','⚠️'); return; }
+  const ok = await planApplyWorker([...aenderungen.values()], null);
+  if (ok) toast('Auto-Zuweisung', assigned+' Tage zugewiesen','🤖');
+  renderWochenplan();
 }
 
 function wpExcelExport() {
@@ -12724,6 +12758,7 @@ function renderMeldungen() {
   }).join('');
 }
 function meldungQuittieren(id){
+  if (bzLegacyGesperrt()) return;
   const m=(state.monteurMeldungen||[]).find(x=>x.id===id);
   if(!m) return;
   m.quittiert=true; m.quittiert_datum=new Date().toISOString();
@@ -12750,6 +12785,7 @@ function exportData() {
   a.download = 'lagertool-backup.json'; a.click();
 }
 function importData(e) {
+  if (bzLegacyGesperrt()) return;
   if (!lagertoolDarfSchreiben()) return lagertoolSchreibsperre('importData');
   if (!currentLoginUser?.entwickler) return toast('Zugriff verweigert', 'Nur für Entwickler', '🔒');
   const file = e.target.files[0]; if (!file) return;
@@ -13345,6 +13381,7 @@ function renderBaustatusStatus() {
 // Stunden eines Monteurs auf einer Task löschen
 
 function bsTaskToggleFertig(bauId, taskId) {
+  if (bzLegacyGesperrt()) return;
   const bau = (state.baustellen||[]).find(b => String(b.id) === String(bauId));
   const task = (bau?.tasks||[]).find(t => t.id === taskId);
   if (!task) return;
@@ -13355,6 +13392,7 @@ function bsTaskToggleFertig(bauId, taskId) {
 }
 
 function bsDeleteStunden(bauId, taskId, monteurName) {
+  if (bzLegacyGesperrt()) return;
   const bau = state.baustellen.find(b => String(b.id) === String(bauId));
   if (!bau) return;
   const istAdmin = currentLoginUser?.admin || currentLoginUser?.entwickler;
@@ -13376,6 +13414,7 @@ function bsDeleteStunden(bauId, taskId, monteurName) {
 
 // Stunden buchen
 function bsBuchen(bauId, taskId) {
+  if (bzLegacyGesperrt()) return;
   const bau = state.baustellen.find(b => String(b.id) === String(bauId));
   const task = (bau.tasks||[]).find(t => t.id === taskId);
   const hEl = document.getElementById('bsh_' + bauId + '_' + taskId);
@@ -13410,6 +13449,7 @@ function bsBuchen(bauId, taskId) {
 
 // Tasks für eine Baustelle anlegen (einfacher Prompt-Dialog, mehrere Tasks per Zeile)
 function bsAddTasksPrompt(bauId) {
+  if (bzLegacyGesperrt()) return;
   const bau = state.baustellen.find(b => String(b.id) === String(bauId));
   if (!bau) return;
   const istAdmin = currentLoginUser?.admin || currentLoginUser?.entwickler;
@@ -13690,6 +13730,7 @@ function kvpToggleDetail(maId) {
   renderBaustatusKVP();
 }
 function kvpEntryLoeschen(maId, entryId) {
+  if (bzLegacyGesperrt()) return;
   if (!confirm('Nacharbeit-Eintrag löschen?')) return;
   const ma = state.mitarbeiter.find(m => String(m.id) === String(maId));
   if (!ma) return;
@@ -13783,6 +13824,7 @@ function kvpUpdatePositionen() {
 }
 
 function kvpSpeichern() {
+  if (bzLegacyGesperrt()) return;
   const maId = maIdValue(document.getElementById('kvp-ma').value);
   const bauVal = document.getElementById('kvp-bau').value;
   const bauId = bauVal === '__frei__' ? null : parseInt(bauVal);
@@ -13945,6 +13987,7 @@ function openBlBewertung(bauId) {
   document.getElementById('bl-bew-modal').classList.add('open');
 }
 function saveBlBewertung() {
+  if (bzLegacyGesperrt()) return;
   const bauId=parseInt(document.getElementById('bl-bew-bauId').value);
   const bau=(state.baustellen||[]).find(b => String(b.id) === String(bauId)); if(!bau) return;
   const entry={datum:new Date().toLocaleDateString('de-CH'), bewerterName:currentLoginUser?(currentLoginUser.vorname+' '+(currentLoginUser.nachname||'')).trim():'?', notiz:document.getElementById('bl-bew-notiz').value.trim()};
@@ -14036,6 +14079,7 @@ function closeBsAbschlussModal() {
   document.getElementById('bs-abschluss-modal').classList.remove('open');
 }
 function saveBsAbschluss() {
+  if (bzLegacyGesperrt()) return;
   const bauId=parseInt(document.getElementById('bsa-id').value);
   const bau=(state.baustellen||[]).find(b => String(b.id) === String(bauId));
   if(!bau) return;
@@ -14079,6 +14123,7 @@ function saveBsAbschluss() {
 }
 
 function bsSaveBewertung(maId) {
+  if (bzLegacyGesperrt()) return;
   const m = state.mitarbeiter.find(x => String(x.id) === String(maId));
   if (!m) return;
   if (!m.bewertungen) m.bewertungen = {};
@@ -14147,6 +14192,7 @@ function printBaustatus(bauId) {
 </button>
 <script>
 function forceSave() {
+  if (bzLegacyGesperrt()) return;
   if (!lagertoolDarfSchreiben()) return lagertoolSchreibsperre('forceSave');
   if (!currentLoginUser?.entwickler) return toast('Zugriff verweigert', 'Nur für Entwickler', '🔒');
   // Ausdrücklicher Override: schreibt den lokalen Stand UNBEDINGT (kein Merge) und überschreibt parallele Änderungen anderer.
@@ -14671,6 +14717,7 @@ function gptApplySiteFields(site, a) {
 }
 
 async function gptExecuteActions(actions,originalMessage){
+  if (bzLegacyGesperrt()) return {applied:[],errors:['Noch nicht über den Worker angebunden. Nichts wurde geändert.']};
   const applied=[],errors=[];
   if(!lagertoolDarfSchreiben()){ lagertoolSchreibsperre('gpt'); return {applied:[],errors:['Speichern nicht möglich – bitte zuerst im LagerTool anmelden.'],saved:false}; }
   const mutations=actions.filter(a=>a&&a.type!=='create_todo');
