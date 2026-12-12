@@ -7851,6 +7851,15 @@ function wpAbfahrtEdit(maId, ev) {
 }
 
 // ── MONTEUR TAUSCHEN ───────────────────────────────────
+// Tausch über den Worker: eine atomare Operation über die angezeigte Woche (sieben Tage).
+async function wpTauschWorker(maA, maB){
+  wpSwapSource = null;
+  if(!confirm('Die Einsätze von '+String(maA)+' und '+String(maB)+' in dieser Woche tauschen?')){ renderWochenplan(); return; }
+  const tage=[]; for(let d=0; d<7; d++) tage.push(fmtDate(addDays(wpBaseMonday, d)));
+  const erwartet=tage.map(ds=>({datum:ds, eintraege:Object.entries((state.plan&&state.plan[ds])||{}).filter(([,e])=>e&&typeof e==='object'&&(String(e.maId)===String(maA)||String(e.maId)===String(maB))).map(([key,entry])=>({key,entry}))}));
+  await planAktion('/app/admin/planning/tausch',{requestId:planNeueRequestId(),confirmation:true,maA:String(maA),maB:String(maB),wocheVon:tage[0],erwartet},'Getauscht');
+  renderWochenplan();
+}
 function wpSwapClick(maId) {
   if (maId === null || maId === undefined || maId === 'null') {
     toast('Hinweis', 'Zuerst einen Monteur mit Eintrag anwählen', '⚠️'); return;
@@ -7873,6 +7882,7 @@ function wpSwapClick(maId) {
 
   const maA = wpSwapSource.maId;
   const maB = maId;
+  if (bzSession) return wpTauschWorker(maA, maB);
 
   // Alle 7 Tage der aktuellen Woche
   const allDates = [];
@@ -8393,7 +8403,11 @@ async function planAnfrage(pfad, body){
 }
 // Schreibt einen Planvorgang. true bei bestätigtem Erfolg; danach Serverstand neu laden.
 async function planBearbeiten(aktion, body, okText){
-  const res=await planAnfrage(aktion==='create'?'/app/admin/planning/create':'/app/admin/planning/edit', body);
+  return planAktion(aktion==='create'?'/app/admin/planning/create':'/app/admin/planning/edit', body, okText);
+}
+// Gemeinsamer Weg für alle serverseitigen Planvorgänge (Bearbeiten, Anlegen, Status, Tages-Leeren, Tausch, Team/Termin).
+async function planAktion(pfad, body, okText){
+  const res=await planAnfrage(pfad, body);
   if(res.sitzung){ officeSitzungAbgelaufen(); return false; }
   if(res.ok){ await bsNeuLaden(); if(okText) toast('Plan', okText, '✅'); return true; }
   if(res.konflikt) await bsNeuLaden();
@@ -8404,7 +8418,14 @@ function planBlockiert(text){ toast('Nicht gespeichert', text, '⛔'); }
 function zeitFeld(id){ const v=(document.getElementById(id)?.value||'').trim(); return v||null; }
 async function saveZelleWorker(){
   if(!wpCurrentDatum) return closeZellModal();
-  if(wpSelStatus&&wpCurrentMaId){ planBlockiert('Statuseinträge sind noch nicht über den Worker angebunden. Nichts wurde geändert.'); return closeZellModal(); }
+  if(wpSelStatus&&wpCurrentMaId){
+    const prevS=(state.plan&&state.plan[wpCurrentDatum]||{})['status_ma'+wpCurrentMaId]||null;
+    if(!confirm('Status '+wpSelStatus+' am '+wpCurrentDatum+' speichern?')) return;
+    const notizS=document.getElementById('zell-notiz').value.trim();
+    await planAktion('/app/admin/planning/status',{requestId:planNeueRequestId(),confirmation:true,maId:String(wpCurrentMaId),datum:wpCurrentDatum,status:wpSelStatus,notiz:notizS,erwartet:prevS},'Status '+wpSelStatus);
+    closeZellModal(); renderWochenplan();
+    return;
+  }
   if(!(wpCurrentBsId&&wpCurrentMaId)) return closeZellModal();
   const note=document.getElementById('zell-notiz').value.trim();
   // Leere Zellen tragen ebenfalls einen data-key: Bearbeiten nur, wenn dieser Einsatz tatsächlich existiert.
@@ -8423,7 +8444,14 @@ async function saveZelleWorker(){
 }
 async function clearZelleWorker(){
   if(!wpCurrentDatum||!wpCurrentMaId) return closeZellModal();
-  if(!wpCurrentEditKey){ planBlockiert('Bitte den konkreten Einsatz öffnen, der entfernt werden soll. Nichts wurde gelöscht.'); return; }
+  if(!wpCurrentEditKey){
+    const tag=(state.plan&&state.plan[wpCurrentDatum])||{};
+    const erwartet=Object.entries(tag).filter(([k,e])=>!k.startsWith('hotel_')&&e&&typeof e==='object'&&String(e.maId)===String(wpCurrentMaId)).map(([key,entry])=>({key,entry}));
+    if(!confirm('Alle Einträge von '+wpCurrentDatum+' für diesen Monteur entfernen? Hotel-Angaben bleiben erhalten.')) return;
+    await planAktion('/app/admin/planning/tages-leeren',{requestId:planNeueRequestId(),confirmation:true,maId:String(wpCurrentMaId),datum:wpCurrentDatum,erwartet},'Tag geleert');
+    closeZellModal(); renderWochenplan();
+    return;
+  }
   const prev=(state.plan&&state.plan[wpCurrentDatum]||{})[wpCurrentEditKey];
   if(!prev){ planBlockiert('Der Einsatz existiert nicht mehr. Bitte neu laden.'); return; }
   if(!confirm('Einsatz am '+wpCurrentDatum+' wirklich entfernen?')) return;
@@ -11519,9 +11547,21 @@ function bsAufgabenOps(neu, alt, bsId){
   return ops;
 }
 // Speichert eine Baustelle über den Worker. true bei Erfolg. Gesperrte Änderungen: nichts wird gesendet.
+// Termin und Team einer Baustelle: eine atomare Operation (Baustelle und betroffene Einsätze gemeinsam).
+const BS_TERMIN = ['von','bis','chefMonteurId','teamMonteurIds'];
+async function bsTerminWorker(siteId, data, alt){
+  const erwartet={von:alt?.von||null, bis:alt?.bis||null, chefMonteurId:alt?.chefMonteurId==null?null:String(alt.chefMonteurId), teamMonteurIds:(alt?.teamMonteurIds||[]).map(String)};
+  const res=await planAnfrage('/app/admin/planning/team-termin',{requestId:planNeueRequestId(),confirmation:true,baustelleId:String(siteId),von:data.von||null,bis:data.bis||null,chefMonteurId:data.chefMonteurId==null||data.chefMonteurId===''?null:String(data.chefMonteurId),teamMonteurIds:(data.teamMonteurIds||[]).map(String),erwartet});
+  if(res.sitzung){ officeSitzungAbgelaufen(); return false; }
+  if(res.ok) return true;
+  if(res.konflikt) await bsNeuLaden();
+  toast('Termin/Team nicht gespeichert', res.error||'Fehler', '⛔');
+  return false;
+}
 async function bsWorkerSpeichern(data, alt){
   alt = alt || null;
-  const nicht = bsNichtMigriert(data, alt || {});
+  const terminGeaendert = alt ? BS_TERMIN.some(k=>!bsGleich(data[k], alt[k])) : BS_TERMIN.some(k=>!bsLeer(data[k]));
+  const nicht = bsNichtMigriert(data, alt || {}).filter(k=>!BS_TERMIN.includes(k));
   if (nicht.length) { toast('Nicht gespeichert','Noch nicht über den Worker angebunden: '+nicht.join(', ')+'. Nichts wurde geändert.','⛔'); return false; }
   const tasks = Array.isArray(data.tasks) ? data.tasks : [];
   const altTasks = alt && Array.isArray(alt.tasks) ? alt.tasks : [];
@@ -11534,17 +11574,19 @@ async function bsWorkerSpeichern(data, alt){
     return { ok:false };
   };
   if (alt) {
+    if (terminGeaendert && !(await bsTerminWorker(alt.id, data, alt))) return false;
     const ops=[];
     const d={}; for(const k of BS_OPERATIV) if(!bsGleich(data[k], alt[k])) d[k]=data[k];
     if (Object.keys(d).length) ops.push({typ:'aendern', daten:Object.assign({id:alt.id}, d)});
     ops.push(...bsAufgabenOps(tasks, altTasks, alt.id));
-    if (!ops.length) { toast('Baustelle', 'Keine Änderung', 'ℹ️'); return true; }
+    if (!ops.length) { if (terminGeaendert) { toast('Baustelle', 'Termin/Team gespeichert', '✅'); await bsNeuLaden(); return true; } toast('Baustelle', 'Keine Änderung', 'ℹ️'); return true; }
     return (await erbitte(ops, 'Gespeichert: '+(data.name||''))).ok;
   }
   const daten={}; for(const k of BS_OPERATIV) if(data[k]!==undefined) daten[k]=data[k];
   const r1 = await erbitte([{typ:'anlegen', daten}], null);
   if (!r1.ok) return false;
   const neuId = r1.data?.betroffeneIds?.[0];
+  if (terminGeaendert && neuId !== undefined && !(await bsTerminWorker(neuId, data, null))) { toast('Teilweise gespeichert','Baustelle angelegt, Termin/Team nicht übernommen. Bitte erneut erfassen.','⚠️'); return false; }
   const aufg = neuId !== undefined ? bsAufgabenOps(tasks, [], neuId) : [];
   if (aufg.length) {
     const r2 = await erbitte(aufg, null);
