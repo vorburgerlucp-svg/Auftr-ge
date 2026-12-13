@@ -4707,60 +4707,76 @@ function closeFzgModal() {
 
 // (Monteur-Picker im Fahrzeug-Modal: jetzt über universellen spOpen/spFilter)
 
-function saveFzgModal() {
-  if (bzLegacyGesperrt()) return;
+// ── Fahrzeuge über den Büro-Schreibweg (Policy "fahrzeuge") ──
+// Reihenfolge: Stammdaten zuerst, danach Service-Einträge. Zwei Schritte: scheitert der zweite,
+// bleiben die Stammdaten gespeichert und das Modal offen; die Meldung nennt das ausdrücklich.
+async function fzgBueroNeuLaden(){
+  const r = await officeBestandLaden();
+  if (r.sitzung) { officeBestandPollingStoppen(); officeSitzungAbgelaufen(); return false; }
+  if (r.ok) officeBestandAnwenden(r.stand, r.versionen);
+  renderAll(); renderFahrzeugePage(); renderFahrzeugDropdowns();
+  return !!r.ok;
+}
+function fzgBueroFehler(res, konfliktText){
+  if (res.sitzung) { officeSitzungAbgelaufen(); return; }
+  if (res.konflikt) { fzgBueroNeuLaden(); toast('Parallele Änderung', konfliktText, '⚠️'); return; }
+  toast('Nicht gespeichert', res.error?.message || 'Fahrzeug konnte nicht geändert werden', '⚠️');
+}
+const FZG_SVC_FELDER = ['typ','datum','km','beschreibung','kosten','reminderDate','reminderKm'];
+function fzgServiceDaten(e){
+  return {typ: e.typ, datum: e.datum||'', km: e.km==null?'':String(e.km), beschreibung: e.beschreibung||'', kosten: e.kosten||'', reminderDate: e.reminderDate||'', reminderKm: e.reminderKm==null?'':String(e.reminderKm)};
+}
+// Operationen für Service-Einträge: bekannte Ids werden geändert oder bleiben, neue angelegt, fehlende gelöscht.
+function fzgServiceOps(fzgId, original){
+  const ops = [];
+  const alt = new Map((original||[]).map(x => [String(x.id), x]));
+  const behalten = new Set();
+  for (const e of tempService) {
+    const d = fzgServiceDaten(e);
+    const b = alt.get(String(e.id));
+    if (!b) { ops.push({typ:'service', fahrzeugId: fzgId, aktion:'anlegen', daten: d}); continue; }
+    behalten.add(String(e.id));
+    const gleich = FZG_SVC_FELDER.every(k => String(b[k] ?? '') === String(d[k] ?? ''));
+    if (!gleich) ops.push({typ:'service', fahrzeugId: fzgId, aktion:'aendern', id: b.id, daten: d});
+  }
+  for (const [k, b] of alt) if (!behalten.has(k)) ops.push({typ:'service', fahrzeugId: fzgId, aktion:'loeschen', id: b.id});
+  return ops;
+}
+async function saveFzgModal() {
   const name = document.getElementById('fzg-modal-name').value.trim();
   const monteur = document.getElementById('fzg-modal-monteur').value.trim();
   const monteurIdRaw = document.getElementById('fzg-modal-monteur-id').value;
-  const monteurId = monteurIdRaw !== '' ? maIdValue(monteurIdRaw) : null;
   if (!name || !monteur) return toast('Fehler', 'Fahrzeug-Nr. und Monteur pflichtfeld', '⚠️');
-  const id = parseInt(document.getElementById('fzg-modal-id').value) || Date.now();
-  // Sperre: dieser Monteur darf nicht schon einem anderen Fahrzeug zugewiesen sein
-  if (monteurId !== null) {
-    const belegtBei = findFahrzeugFuerMitarbeiterId(monteurId, id);
-    if (belegtBei) {
-      return toast('Fahrzeug bereits vergeben', monteur + ' hat bereits ' + belegtBei.name + ' zugewiesen', '🔒');
-    }
+  // Dokumente und Werkzeug sind noch nicht im Büro-Schreibweg: nicht still verwerfen, sondern klar abweisen.
+  if (tempDocs.length) return toast('Nicht gespeichert', 'Dokument-Uploads werden noch nicht über den Büro-Schreibweg gespeichert. Bitte ohne Upload speichern.', '⚠️');
+  const idRaw = document.getElementById('fzg-modal-id').value;
+  const alt = idRaw ? state.fahrzeuge.find(f => String(f.id) === String(idRaw)) : null;
+  if (alt && JSON.stringify(tempWz) !== JSON.stringify(alt.werkzeug || [])) {
+    return toast('Nicht gespeichert', 'Werkzeug-Änderungen werden noch nicht über den Büro-Schreibweg gespeichert.', '⚠️');
   }
-  const alt = state.fahrzeuge.find(f=>f.id===id);
-  const data = {
-    id, name, monteur, monteurId,
+  const daten = {
+    name, monteur,
+    monteurId: monteurIdRaw !== '' ? maIdValue(monteurIdRaw) : null,
     schild: document.getElementById('fzg-modal-schild').value.trim(),
     marke: document.getElementById('fzg-modal-marke').value.trim(),
     park: document.getElementById('fzg-modal-park').value,
     zone: document.getElementById('fzg-modal-zone').value.trim(),
     parkbis: document.getElementById('fzg-modal-parkbis').value,
-    docs: tempDocs,
-    service: tempService,
-    // Backend-Einträge (services) unverändert erhalten: die Oberfläche speichert das Fahrzeug komplett neu
-    services: alt?.services,
-    werkzeug: tempWz,
-    nutzungsHistorie: alt?.nutzungsHistorie||[]
   };
-  // Service-Reminder → Meldung für Monteur anlegen
-  if (!state.monteurMeldungen) state.monteurMeldungen=[];
-  (tempService||[]).forEach(s=>{
-    if(s.reminderDate && !s.meldungId){
-      const ma=(state.mitarbeiter||[]).find(m=>{
-        const mf=getMaFahrzeug({...m,fahrzeugManuell:undefined});
-        return mf?.name===name || mf?.id===id;
-      });
-      const mId=Date.now()+Math.random();
-      s.meldungId=mId;
-      state.monteurMeldungen.push({
-        id:mId, typ:'service',
-        titel:'🔧 Service fällig: '+s.beschreibung,
-        text:'Fahrzeug '+name+': '+s.beschreibung+(s.reminderDate?' — fällig ab '+new Date(s.reminderDate+'T12:00').toLocaleDateString('de-CH'):''),
-        maId:ma?.id||null, fzgId:id,
-        datum:new Date().toISOString(),
-        quittiert:false
-      });
+  const res = alt
+    ? await bueroAendern('fahrzeuge', [{typ:'aendern', daten: {id: alt.id, ...daten}}])
+    : await bueroAendern('fahrzeuge', [{typ:'anlegen', daten}]);
+  if (!res.ok) return fzgBueroFehler(res, 'Das Fahrzeug wurde inzwischen geändert. Bitte erneut speichern.');
+  const fzgId = alt ? alt.id : (res.data?.betroffeneIds || [])[0];
+  const svc = fzgServiceOps(fzgId, alt?.service || []);
+  if (svc.length) {
+    const r2 = await bueroAendern('fahrzeuge', svc);
+    if (!r2.ok) {
+      await fzgBueroNeuLaden();
+      return toast('Teilweise gespeichert', 'Die Stammdaten sind gespeichert. Die Service-Einträge wurden nicht gespeichert: ' + (r2.error?.message || 'Fehler') + ' Bitte erneut prüfen.', '⚠️');
     }
-  });
-  const idx = state.fahrzeuge.findIndex(f => f.id === id);
-  if (idx >= 0) state.fahrzeuge[idx] = data;
-  else state.fahrzeuge.push(data);
-  save(); renderAll(); renderFahrzeugePage();
+  }
+  await fzgBueroNeuLaden();
   closeFzgModal();
   toast('Gespeichert', name, '✅');
 }
@@ -5068,13 +5084,13 @@ function showFzgHistorie(fahrzeugId) {
   document.getElementById('wz-modal').classList.add('open');
 }
 
-function addFahrzeug() {
-  if (bzLegacyGesperrt()) return;
+async function addFahrzeug() {
   const name = document.getElementById('fzg-name').value.trim();
   const monteur = document.getElementById('fzg-monteur').value.trim();
   if (!name || !monteur) return toast('Fehler', 'Bitte alle Felder ausfüllen', '⚠️');
-  state.fahrzeuge.push({ id: Date.now(), name, monteur, monteurId: null });
-  save(); renderAll();
+  const res = await bueroAendern('fahrzeuge', [{typ:'anlegen', daten:{name, monteur, monteurId: null}}]);
+  if (!res.ok) return fzgBueroFehler(res, 'Der Fahrzeugbestand wurde inzwischen geändert. Bitte erneut versuchen.');
+  await fzgBueroNeuLaden();
   document.getElementById('fzg-name').value = '';
   document.getElementById('fzg-monteur').value = '';
   toast('Fahrzeug hinzugefügt', name, '✅');
@@ -5096,11 +5112,11 @@ function renderFzgSettings() {
     </div>`).join('');
 }
 
-function deleteFahrzeugById(id) {
-  if (bzLegacyGesperrt()) return;
+async function deleteFahrzeugById(id) {
   if (!confirm('Fahrzeug löschen?')) return;
-  state.fahrzeuge = state.fahrzeuge.filter(f => f.id !== id);
-  save(); renderAll();
+  const res = await bueroAendern('fahrzeuge', [{typ:'loeschen', id}]);
+  if (!res.ok) return fzgBueroFehler(res, 'Der Fahrzeugbestand wurde inzwischen geändert. Bitte erneut versuchen.');
+  await fzgBueroNeuLaden();
 }
 
 // ── BESTELLUNG ─────────────────────────────────────────
@@ -5686,14 +5702,14 @@ function deleteFreePos(pk, idx) {
 }
 
 // ── Fahrzeug löschen ──
-function deleteFahrzeug() {
-  if (bzLegacyGesperrt()) return;
+async function deleteFahrzeug() {
   const id = parseInt(document.getElementById('fzg-modal-id').value);
   const fzg = state.fahrzeuge.find(f => f.id === id);
   if (!fzg) return;
   if (!confirm('Fahrzeug "' + fzg.name + '" löschen? Zugewiesene Monteure werden freigegeben.')) return;
-  state.fahrzeuge = state.fahrzeuge.filter(f => f.id !== id);
-  save(); closeFzgModal(); renderFahrzeugePage(); renderFahrzeugDropdowns();
+  const res = await bueroAendern('fahrzeuge', [{typ:'loeschen', id: fzg.id}]);
+  if (!res.ok) return fzgBueroFehler(res, 'Der Fahrzeugbestand wurde inzwischen geändert. Bitte erneut versuchen.');
+  await fzgBueroNeuLaden(); closeFzgModal();
   toast('Fahrzeug gelöscht', fzg.name, '🗑');
 }
 
@@ -7746,48 +7762,24 @@ function wpFzgEdit(maId, ev) {
 
   document.body.appendChild(popup);
 
-  window.wpFzgWaehlen = function(maId, fzgId, el) {
+  window.wpFzgWaehlen = async function(maId, fzgId, el) {
+    popup.remove();
     const m = (state.mitarbeiter||[]).find(x=>x.id===maId);
     if (!m) return;
-    const altFzg = getMaFahrzeug(m);
-    m.fahrzeugManuell = fzgId;
-    // Historie-Eintrag
-    const f = (state.fahrzeuge||[]).find(x=>x.id===fzgId);
-    if (f) {
-      if (!f.nutzungsHistorie) f.nutzungsHistorie = [];
-      f.nutzungsHistorie.push({
-        datum: new Date().toISOString(),
-        maId: m.id,
-        maName: m.vorname + ' ' + (m.nachname||''),
-        aktion: 'Manuell zugewiesen'+(altFzg?' (von '+altFzg.name+')':'')
-      });
-    }
-    save(); renderWochenplan();
-    popup.remove();
-    toast('Fahrzeug', (m.vorname)+' → '+(f?.name||'—'), '🚐');
+    const res = await bueroAendern('fahrzeuge', [{typ:'zuweisen', maId, fahrzeugId: fzgId}]);
+    if (!res.ok) return fzgBueroFehler(res, 'Die Zuordnung wurde inzwischen geändert. Bitte erneut versuchen.');
+    await fzgBueroNeuLaden(); renderWochenplan();
+    toast('Fahrzeug', m.vorname + ' → ' + (state.fahrzeuge.find(f=>f.id===fzgId)?.name || '—'), '🚐');
   };
 
-  window.wpFzgReset = function(maId) {
+  window.wpFzgReset = async function(maId) {
+    popup.remove();
     const m = (state.mitarbeiter||[]).find(x=>x.id===maId);
     if (!m) return;
-    const altFzg = getMaFahrzeug(m);
-    // Standard-Fahrzeug finden
-    const stdFzg = (() => {
-      const tmp = {...m}; delete tmp.fahrzeugManuell; return getMaFahrzeug(tmp);
-    })();
-    if (stdFzg) {
-      if (!stdFzg.nutzungsHistorie) stdFzg.nutzungsHistorie = [];
-      stdFzg.nutzungsHistorie.push({
-        datum: new Date().toISOString(),
-        maId: m.id,
-        maName: m.vorname + ' ' + (m.nachname||''),
-        aktion: 'Zurück auf Standard'+(altFzg?' (von '+altFzg.name+')':'')
-      });
-    }
-    delete m.fahrzeugManuell;
-    save(); renderWochenplan();
-    popup.remove();
-    toast('Fahrzeug', (m.vorname)+' → Standard', '🚐');
+    const res = await bueroAendern('fahrzeuge', [{typ:'zuweisen', maId, zuruecksetzen: true}]);
+    if (!res.ok) return fzgBueroFehler(res, 'Die Zuordnung wurde inzwischen geändert. Bitte erneut versuchen.');
+    await fzgBueroNeuLaden(); renderWochenplan();
+    toast('Fahrzeug', m.vorname + ' → Standard', '🚐');
   };
 
   setTimeout(()=>{
