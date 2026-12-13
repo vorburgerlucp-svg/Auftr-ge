@@ -6005,6 +6005,7 @@ function maIdAttr(id) {
 
 function showMaModal(id) {
   id = maIdValue(id);
+  if (id == null) return toast('Nicht möglich', 'Neue Mitarbeiter werden über die Administrator-Anmeldung angelegt.', '⛔');
   tempMaFoto = null; tempMaDocs = [];
   const m = id ? state.mitarbeiter?.find(x => x.id === id) : null;
   document.getElementById('ma-modal-title').textContent = m ? 'Mitarbeiter bearbeiten' : 'Neuer Mitarbeiter';
@@ -6618,66 +6619,50 @@ async function schluesselImportAusfuehren() {
   toast('Schlüsselliste übernommen', zugeordnet + ' zugeordnet, ' + ungeklaert + ' ungeklärt', '🔑');
 }
 
-function saveMaModal() {
-  if (bzLegacyGesperrt()) return;
-  const vorname = document.getElementById('ma-vorname').value.trim();
-  const nachname = document.getElementById('ma-nachname').value.trim();
-  if (!vorname || !nachname) return toast('Fehler', 'Vor- und Nachname erforderlich', '⚠️');
-  if (!state.mitarbeiter) state.mitarbeiter = [];
-  const id = maIdValue(document.getElementById('ma-modal-id').value) || Date.now();
-  // WICHTIG: bestehendes Mitarbeiter-Objekt zuerst spreaden (m||{}), damit Felder,
-  // die dieses Formular nicht kennt (bewertungen, chefBewertungen, abgemeldet,
-  // fahrzeugManuell, biometricSetupAm aus der Monteur-App, etc.) beim Speichern
-  // NICHT verloren gehen - vorher wurde hier ein komplett neues Objekt gebaut,
-  // das alles ausser den Formularfeldern stillschweigend gelöscht hat.
-  const m = state.mitarbeiter.find(x => x.id === id);
-  const data = {
-    ...(m||{}),
-    id, vorname, nachname,
-    tel: document.getElementById('ma-tel').value.trim(),
-    email: document.getElementById('ma-email').value.trim(),
-    adresse: document.getElementById('ma-adresse').value.trim(),
-    eintritt: document.getElementById('ma-eintritt').value,
-    geburtsdatum: document.getElementById('ma-geburtsdatum').value,
-    funktion: document.getElementById('ma-funktion').value.trim(),
-    pin: document.getElementById('ma-pin').value.trim() || undefined,
-    admin: document.getElementById('ma-admin').checked,
-    startzeit: document.getElementById('ma-startzeit').value.trim(),
-    faehigkeiten: Array.from(document.querySelectorAll('#ma-faehigkeiten-wrap input:checked')).map(cb=>cb.value),
-    notfall: document.getElementById('ma-notfall').value.trim(),
-    buero: document.getElementById('ma-buero').value.trim(),
-    bueroId: bueroStammdatenUpsert(
-      document.getElementById('ma-buero').value.trim(),
-      document.getElementById('ma-kontakt-name').value.trim(),
-      document.getElementById('ma-kontakt-tel').value.trim(),
-      document.getElementById('ma-kontakt-email').value.trim(),
-      document.getElementById('ma-buero-id').value
-    ),
-    kontaktName: document.getElementById('ma-kontakt-name').value.trim(),
-    kontaktTel: document.getElementById('ma-kontakt-tel').value.trim(),
-    kontaktEmail: document.getElementById('ma-kontakt-email').value.trim(),
-    verleih: {
-      beruf: document.getElementById('ma-verleih-beruf').value.trim(),
-      qualifikation: document.getElementById('ma-verleih-qualifikation').value.trim(),
-      einsatzbeginn: document.getElementById('ma-verleih-beginn').value,
-      einsatzdauer: document.getElementById('ma-verleih-dauer').value.trim(),
-      arbeitszeit: document.getElementById('ma-verleih-arbeitszeit').value.trim(),
-      stundenansatz: document.getElementById('ma-verleih-stundenansatz').value.trim(),
-      gav: document.getElementById('ma-verleih-gav').value.trim(),
-      vertragsnummer: document.getElementById('ma-verleih-vertragsnr').value.trim(),
-      vertragsdatum: document.getElementById('ma-verleih-vertragsdatum').value
-    },
-    foto: tempMaFoto,
-    docs: tempMaDocs
+// Mitarbeiter speichern nur über den Büro-Schreibweg (Policy "mitarbeiter"): operative Felder ändern.
+// Zugangs-, Rollen-, PIN-, Sperr- und Personaldaten werden nicht geschrieben; Anlegen, Abmelden und Löschen bleiben
+// der Administrator-Anmeldung vorbehalten.
+const MA_OPERATIV = ['funktion', 'tel', 'email', 'eintritt', 'startzeit', 'faehigkeiten', 'kontaktName', 'kontaktTel', 'kontaktEmail'];
+const MA_NICHT_BUERO = { vorname: 'Vorname', nachname: 'Nachname', adresse: 'Adresse', notfall: 'Notfallangaben', geburtsdatum: 'Geburtsdatum', pin: 'PIN', admin: 'Adminrecht', buero: 'Büro', verleih: 'Verleihdaten', foto: 'Foto', docs: 'Dokumente', schluessel: 'Schlüssel', kreditkarte: 'Kreditkarte' };
+function maNorm(v) {
+  if (v === undefined || v === null || v === false || v === '') return null;
+  if (Array.isArray(v)) return v.length ? v : null;
+  if (typeof v === 'object') { const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maNorm(x)]).filter(([, x]) => x !== null)); return Object.keys(o).length ? o : null; }
+  return v;
+}
+function maGleich(a, b) { return JSON.stringify(maNorm(a)) === JSON.stringify(maNorm(b)); }
+function maBueroNeuLaden() { return officeBestandLaden().then(r => { if (r.sitzung) { officeBestandPollingStoppen(); officeSitzungAbgelaufen(); return false; } if (r.ok) officeBestandAnwenden(r.stand, r.versionen); return true; }); }
+async function saveMaModal() {
+  const id = maIdValue(document.getElementById('ma-modal-id').value);
+  const m = id != null ? (state.mitarbeiter || []).find(x => x.id === id) : null;
+  if (!m) return toast('Nicht gespeichert', 'Neue Mitarbeiter werden über die Administrator-Anmeldung angelegt. Nichts wurde geändert.', '⛔');
+  const v = (eid) => document.getElementById(eid).value.trim();
+  // Angaben, die nur die Administrator-Anmeldung ändern darf: jede Abweichung vom Bestand wird abgewiesen.
+  const geprueft = {
+    vorname: v('ma-vorname'), nachname: v('ma-nachname'), adresse: v('ma-adresse'), notfall: v('ma-notfall'),
+    geburtsdatum: v('ma-geburtsdatum'), pin: v('ma-pin'), admin: document.getElementById('ma-admin').checked,
+    buero: v('ma-buero'),
+    verleih: { beruf: v('ma-verleih-beruf'), qualifikation: v('ma-verleih-qualifikation'), einsatzbeginn: v('ma-verleih-beginn'), einsatzdauer: v('ma-verleih-dauer'), arbeitszeit: v('ma-verleih-arbeitszeit'), stundenansatz: v('ma-verleih-stundenansatz'), gav: v('ma-verleih-gav'), vertragsnummer: v('ma-verleih-vertragsnr'), vertragsdatum: v('ma-verleih-vertragsdatum') },
+    foto: tempMaFoto, docs: tempMaDocs, schluessel: tempMaSchluessel, kreditkarte: tempMaKreditkarte?.vorhanden === true ? tempMaKreditkarte : null,
   };
-  // Schlüssel/Kreditkarte nur setzen, wenn vorhanden (ältere Datensätze bleiben unverändert schlank)
-  if (tempMaSchluessel.length || (m && m.schluessel)) data.schluessel = tempMaSchluessel.map(k => ({...k}));
-  if ((tempMaKreditkarte && tempMaKreditkarte.vorhanden) || (m && m.kreditkarte)) data.kreditkarte = {...(tempMaKreditkarte || maKkLeer())};
-  const idx = state.mitarbeiter.findIndex(m => m.id === id);
-  if (idx >= 0) state.mitarbeiter[idx] = data;
-  else state.mitarbeiter.push(data);
-  save(); closeMaModal(); renderMitarbeiterPage();
-  toast('Gespeichert', vorname + ' ' + nachname, '✅');
+  const abweichend = Object.keys(geprueft).filter(k => !maGleich(geprueft[k], m[k]));
+  if (abweichend.length) return toast('Nicht gespeichert', 'Diese Angaben ändert nur die Administrator-Anmeldung: ' + abweichend.map(k => MA_NICHT_BUERO[k]).join(', ') + '. Nichts wurde geändert.', '⛔');
+  if (!v('ma-vorname') || !v('ma-nachname')) return toast('Fehler', 'Vor- und Nachname erforderlich', '⚠️');
+  const formular = {
+    funktion: v('ma-funktion'), tel: v('ma-tel'), email: v('ma-email'), eintritt: document.getElementById('ma-eintritt').value,
+    startzeit: v('ma-startzeit'), faehigkeiten: Array.from(document.querySelectorAll('#ma-faehigkeiten-wrap input:checked')).map(cb => cb.value),
+    kontaktName: v('ma-kontakt-name'), kontaktTel: v('ma-kontakt-tel'), kontaktEmail: v('ma-kontakt-email'),
+  };
+  const daten = { id: m.id };
+  for (const k of MA_OPERATIV) if (!maGleich(formular[k], m[k])) daten[k] = formular[k];
+  if (Object.keys(daten).length === 1) return toast('Keine Änderung', m.vorname + ' ' + m.nachname, 'ℹ️');
+  const res = await bueroAendern('mitarbeiter', [{ typ: 'aendern', daten }]);
+  if (res.sitzung) return officeSitzungAbgelaufen();
+  if (res.konflikt) { await maBueroNeuLaden(); closeMaModal(); renderMitarbeiterPage(); return toast('Parallele Änderung', 'Der Mitarbeiterbestand wurde inzwischen geändert. Bitte den Mitarbeiter erneut öffnen. Nichts wurde überschrieben.', '⚠️'); }
+  if (!res.ok) return toast('Nicht gespeichert', res.error?.message || 'Mitarbeiter konnte nicht gespeichert werden', '⚠️');
+  await maBueroNeuLaden();
+  closeMaModal(); renderMitarbeiterPage();
+  toast('Gespeichert', m.vorname + ' ' + m.nachname, '✅');
 }
 
 function showMaAuswertung() {
