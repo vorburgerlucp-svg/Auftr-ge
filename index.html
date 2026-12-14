@@ -4766,6 +4766,7 @@ async function saveFzgModal() {
   const res = alt
     ? await bueroAendern('fahrzeuge', [{typ:'aendern', daten: {id: alt.id, ...daten}}])
     : await bueroAendern('fahrzeuge', [{typ:'anlegen', daten}]);
+  if (!res.ok && res.konflikt) { fzgBueroNeuLaden(); closeFzgModal(); return toast('Parallele Änderung', 'Das Fahrzeug wurde inzwischen geändert. Bitte das Fahrzeug erneut öffnen. Nichts wurde überschrieben.', '⚠️'); }
   if (!res.ok) return fzgBueroFehler(res, 'Das Fahrzeug wurde inzwischen geändert. Bitte erneut speichern.');
   const fzgId = alt ? alt.id : (res.data?.betroffeneIds || [])[0];
   const svc = fzgServiceOps(fzgId, alt?.service || []);
@@ -11620,7 +11621,7 @@ async function bsWorkerSpeichern(data, alt){
     const res = await bueroAendern('baustellen', ops);
     if (res.ok) { await bsNeuLaden(); if (okText) toast('Baustelle', okText, '✅'); return { ok:true, data:res.data }; }
     if (res.sitzung) { officeSitzungAbgelaufen(); return { ok:false }; }
-    if (res.konflikt) { await bsNeuLaden(); toast('Parallele Änderung','Der Baustellenbestand wurde inzwischen geändert. Bitte erneut speichern.','⚠️'); return { ok:false }; }
+    if (res.konflikt) { await bsNeuLaden(); closeBsModal(); toast('Parallele Änderung','Der Baustellenbestand wurde inzwischen geändert. Bitte die Baustelle erneut öffnen. Nichts wurde überschrieben.','⚠️'); return { ok:false }; }
     toast('Nicht gespeichert', res.error?.message || 'Baustelle konnte nicht gespeichert werden', '⛔');
     return { ok:false };
   };
@@ -13357,19 +13358,26 @@ function renderBaustatusStatus() {
 
 // Stunden eines Monteurs auf einer Task löschen
 
-function bsTaskToggleFertig(bauId, taskId) {
-  if (bzLegacyGesperrt()) return;
+// Aufgaben-Änderungen (Fertig-Status, Stunden, neue Aufgaben) laufen über den Büro-Schreibweg (Policy baustellen).
+// Nach jeder Antwort wird der Serverstand neu geladen. Bei Versionskonflikt wird nichts überschrieben.
+async function bsAufgabeBuero(bsId, aufgabeId, daten, okText) {
+  const res = await bueroAendern('baustellen', [{ typ: 'aufgabe', bsId, aktion: 'aendern', id: String(aufgabeId), daten }]);
+  if (res.sitzung) { officeSitzungAbgelaufen(); return false; }
+  if (res.konflikt) { await bsNeuLaden(); toast('Parallele Änderung', 'Der Baustellenbestand wurde inzwischen geändert. Bitte die Aktion erneut ausführen.', '⚠️'); return false; }
+  if (!res.ok) { toast('Nicht gespeichert', res.error?.message || 'Aufgabe konnte nicht geändert werden', '⛔'); return false; }
+  await bsNeuLaden();
+  if (okText) toast(okText[0], okText[1], okText[2]);
+  return true;
+}
+async function bsTaskToggleFertig(bauId, taskId) {
   const bau = (state.baustellen||[]).find(b => String(b.id) === String(bauId));
-  const task = (bau?.tasks||[]).find(t => t.id === taskId);
+  const task = (bau?.tasks||[]).find(t => String(t.id) === String(taskId));
   if (!task) return;
-  task.fertig = !task.fertig;
-  save();
-  renderBaustatusStatus();
-  toast(task.fertig ? 'Position abgeschlossen' : 'Position wieder offen', task.name, task.fertig ? '✅' : '↩');
+  const neu = !task.fertig;
+  await bsAufgabeBuero(bau.id, task.id, { fertig: neu }, [neu ? 'Position abgeschlossen' : 'Position wieder offen', task.name, neu ? '✅' : '↩']);
 }
 
-function bsDeleteStunden(bauId, taskId, monteurName) {
-  if (bzLegacyGesperrt()) return;
+async function bsDeleteStunden(bauId, taskId, monteurName) {
   const bau = state.baustellen.find(b => String(b.id) === String(bauId));
   if (!bau) return;
   const istAdmin = currentLoginUser?.admin || currentLoginUser?.entwickler;
@@ -13379,21 +13387,20 @@ function bsDeleteStunden(bauId, taskId, monteurName) {
   if (!istAdmin && !istLeiter && !istChef && monteurName !== meinName) {
     return toast('Keine Berechtigung', 'Du kannst nur deine eigenen Stunden löschen', '⛔');
   }
-  const task = (bau.tasks||[]).find(t => t.id === taskId);
+  const task = (bau.tasks||[]).find(t => String(t.id) === String(taskId));
   if (!task || !task.monteurHours || !task.monteurHours[monteurName]) return;
   const stunden = task.monteurHours[monteurName];
   if (!confirm(monteurName + ': ' + stunden + 'h auf "' + task.name + '" löschen?')) return;
-  delete task.monteurHours[monteurName];
-  save();
-  renderBaustatusStatus();
-  toast('Stunden gelöscht', monteurName + ' · ' + stunden + 'h', '🗑');
+  const mh = { ...task.monteurHours };
+  delete mh[monteurName];
+  await bsAufgabeBuero(bau.id, task.id, { monteurHours: mh }, ['Stunden gelöscht', monteurName + ' · ' + stunden + 'h', '🗑']);
 }
 
 // Stunden buchen
-function bsBuchen(bauId, taskId) {
-  if (bzLegacyGesperrt()) return;
+async function bsBuchen(bauId, taskId) {
   const bau = state.baustellen.find(b => String(b.id) === String(bauId));
-  const task = (bau.tasks||[]).find(t => t.id === taskId);
+  const task = (bau?.tasks||[]).find(t => String(t.id) === String(taskId));
+  if (!bau || !task) return;
   const hEl = document.getElementById('bsh_' + bauId + '_' + taskId);
   const mEl = document.getElementById('bsm_' + bauId + '_' + taskId);
   const h = parseFloat(hEl.value);
@@ -13409,24 +13416,17 @@ function bsBuchen(bauId, taskId) {
   }
 
   const maName = ma.vorname + ' ' + ma.nachname;
-
-  if (!task.monteurHours) task.monteurHours = {};
-  task.monteurHours[maName] = (task.monteurHours[maName] || 0) + h;
-
-  // KW-Tracking
+  const mh = { ...(task.monteurHours || {}) };
+  mh[maName] = (mh[maName] || 0) + h;
   const kw = 'KW' + bsGetKW(new Date());
-  if (!task.kwHours) task.kwHours = {};
-  if (!task.kwHours[kw]) task.kwHours[kw] = {};
-  task.kwHours[kw][maName] = (task.kwHours[kw][maName] || 0) + h;
-
-  save();
-  renderBaustatusStatus();
-  toast('Gespeichert', h + 'h für ' + maName + ' auf "' + task.name + '" gebucht', '✅');
+  const kh = JSON.parse(JSON.stringify(task.kwHours || {}));
+  kh[kw] = { ...(kh[kw] || {}) };
+  kh[kw][maName] = (kh[kw][maName] || 0) + h;
+  await bsAufgabeBuero(bau.id, task.id, { monteurHours: mh, kwHours: kh }, ['Gespeichert', h + 'h für ' + maName + ' auf "' + task.name + '" gebucht', '✅']);
 }
 
 // Tasks für eine Baustelle anlegen (einfacher Prompt-Dialog, mehrere Tasks per Zeile)
-function bsAddTasksPrompt(bauId) {
-  if (bzLegacyGesperrt()) return;
+async function bsAddTasksPrompt(bauId) {
   const bau = state.baustellen.find(b => String(b.id) === String(bauId));
   if (!bau) return;
   const istAdmin = currentLoginUser?.admin || currentLoginUser?.entwickler;
@@ -13435,22 +13435,24 @@ function bsAddTasksPrompt(bauId) {
   if (!istAdmin && !istLeiter && !istChef) {
     return toast('Keine Berechtigung', 'Nur Admin/Leiter/Chef-Monteur dürfen Tasks hinzufügen', '⛔');
   }
-  if (!bau.tasks) bau.tasks = [];
-  const input = prompt('Neue Task(s) eingeben — Format: Name, Soll-Stunden\\nMehrere Tasks: eine pro Zeile\\n\\nBeispiel:\\nKüche, 40\\nBad, 15');
+  const input = prompt('Neue Task(s) eingeben — Format: Name, Soll-Stunden\nMehrere Tasks: eine pro Zeile\n\nBeispiel:\nKüche, 40\nBad, 15');
   if (!input) return;
-  input.split('\\n').forEach(line => {
+  const ops = [];
+  input.split('\n').forEach(line => {
     const parts = line.split(',');
     if (parts.length < 2) return;
     const name = parts[0].trim();
     const hours = parseFloat(parts[1].trim());
     if (!name || !hours) return;
-    bau.tasks.push({
-      id: 't' + Date.now() + Math.floor(Math.random()*1000),
-      name, hours, monteurHours: {}, kwHours: {}, fertig: false
-    });
+    ops.push({ typ: 'aufgabe', bsId: bau.id, aktion: 'anlegen', daten: { name, hours } });
   });
-  save();
-  renderBaustatusStatus();
+  if (!ops.length) return;
+  const res = await bueroAendern('baustellen', ops);
+  if (res.sitzung) return officeSitzungAbgelaufen();
+  if (res.konflikt) { await bsNeuLaden(); return toast('Parallele Änderung', 'Der Baustellenbestand wurde inzwischen geändert. Bitte die Tasks erneut eingeben.', '⚠️'); }
+  if (!res.ok) return toast('Nicht gespeichert', res.error?.message || 'Tasks konnten nicht angelegt werden', '⛔');
+  await bsNeuLaden();
+  toast('Tasks angelegt', ops.length + ' Task(s)', '✅');
 }
 
 // ============================================================
